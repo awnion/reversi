@@ -1,20 +1,39 @@
-//! Pattern-NNUE (`PNN1`): Edax-style 46-instance symmetric pattern feature
-//! transformer (11 pattern groups, 61 389 canonical states) + dual-perspective
-//! `i16` SCReLU accumulators + 8 game-phase quantized `i16` MLP heads + policy head.
+//! Pattern-NNUE (`PNN1` / `PNN2`): Edax-style symmetric pattern feature
+//! transformer (11 groups / 46 instances / 61 389 states in `PNN1`, or
+//! 12 groups / 50 instances / 143 766 states with `corner2x5` + `triangle10`
+//! in `PNN2`) + dual-perspective `i16` SCReLU accumulators + optional 16
+//! D4-invariant global bitboard features + per-phase quantized `i16` MLP heads.
 //!
-//! Pattern definitions, rotations and mirror canonicalization match
-//! `python/train/pattern_nnue.py` bit-for-bit.
+//! Pattern definitions, rotations, mirror canonicalization and global features
+//! match `python/train/pattern_nnue.py` bit-for-bit.
 
-const MAGIC: &[u8; 4] = b"PNN1";
-const VERSION: u16 = 1;
-const N_GROUPS: usize = 11;
-pub const N_PATS: usize = 46;
+use crate::board::CORNERS;
+use crate::board::moves;
+use crate::board::play;
+
+const MAGIC_V1: &[u8; 4] = b"PNN1";
+const MAGIC_V2: &[u8; 4] = b"PNN2";
+const VERSION_V1: u16 = 1;
+const VERSION_V2: u16 = 2;
+const N_GROUPS_V1: usize = 11;
+const N_GROUPS_V2: usize = 12;
+const MAX_GROUPS: usize = 12;
+pub const N_PATS_V1: usize = 46;
+pub const N_PATS_V2: usize = 50;
+pub const MAX_PATS: usize = 50;
+const GLOBAL_DIM_V2: usize = 16;
 const MAX_PAT_LEN: usize = 10;
 const MAX_SQ_PATS: usize = 12;
 const MAX_RAW: usize = 59_049; // 3^10
 const MAX_W: usize = 128;
 const MAX_H1: usize = 256;
 const MAX_H2: usize = 128;
+
+const NOT_H: u64 = 0x7F7F_7F7F_7F7F_7F7F;
+const NOT_A: u64 = 0xFEFE_FEFE_FEFE_FEFE;
+const EDGES: u64 = 0xFF81_8181_8181_81FF;
+const QUADS: [u64; 4] =
+    [0x0000_0000_0F0F_0F0F, 0x0000_0000_F0F0_F0F0, 0x0F0F_0F0F_0000_0000, 0xF0F0_F0F0_0000_0000];
 
 /// Fixed-point scale for `i16` pattern accumulators (`1.0 == 512`, range `±64`).
 const QA: f32 = 512.;
@@ -38,13 +57,14 @@ enum Sym {
     D4,
 }
 
+#[derive(Clone, Copy)]
 struct GroupSpec {
     base: &'static [(usize, usize)],
     sym: Sym,
     mirror: Option<&'static [usize]>,
 }
 
-const SPECS: [GroupSpec; N_GROUPS] = [
+const SPECS_V1: [GroupSpec; N_GROUPS_V1] = [
     GroupSpec {
         base: &[(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 7), (1, 1), (1, 6)],
         sym: Sym::Rot4,
@@ -102,6 +122,31 @@ const SPECS: [GroupSpec; N_GROUPS] = [
     },
 ];
 
+/// Egaroucid-class 12-group pattern set: replaces `corner2x4` (8 sq) with
+/// `corner2x5` (10 sq) and adds `triangle10` (10 sq, 4 diagonal-symmetric corners).
+const SPECS_V2: [GroupSpec; N_GROUPS_V2] = [
+    SPECS_V1[0],
+    SPECS_V1[1],
+    GroupSpec {
+        base: &[(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)],
+        sym: Sym::D4,
+        mirror: None,
+    },
+    SPECS_V1[3],
+    SPECS_V1[4],
+    SPECS_V1[5],
+    SPECS_V1[6],
+    SPECS_V1[7],
+    SPECS_V1[8],
+    SPECS_V1[9],
+    SPECS_V1[10],
+    GroupSpec {
+        base: &[(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (3, 0)],
+        sym: Sym::Rot4,
+        mirror: Some(&[0, 4, 7, 9, 1, 5, 8, 2, 6, 3]),
+    },
+];
+
 const POW3: [u16; MAX_PAT_LEN] = [1, 3, 9, 27, 81, 243, 729, 2187, 6561, 19683];
 
 fn rot90(coords: &[(usize, usize)], k: usize) -> Vec<(usize, usize)> {
@@ -119,27 +164,34 @@ struct Tables {
     /// Inline list of `(pat_id, pow3_weight)` for each square `0..64`.
     sq_pats: [[(u8, u16); MAX_SQ_PATS]; 64],
     sq_pat_len: [u8; 64],
-    /// Flat offset into `canon0`/`canon1` for each of the 46 pattern instances.
-    inst_canon_base: [usize; N_PATS],
+    /// Flat offset into `canon0`/`canon1` for each pattern instance.
+    inst_canon_base: [usize; MAX_PATS],
+    n_pats: usize,
+    n_groups: usize,
     /// Flat canonical embedding offset (`feature_id * width`) for perspective 0
     /// (`empty=0, side0=1, side1=2`) and perspective 1 (`empty=0, side1=1, side0=2`).
     canon0: Vec<u32>,
     canon1: Vec<u32>,
-    group_offsets: [(usize, usize); N_GROUPS],
+    group_offsets: [(usize, usize); MAX_GROUPS],
     total_features: usize,
 }
 
-fn build_tables(width: usize) -> Tables {
+fn build_tables(width: usize, pat_set: u16) -> Result<Tables, String> {
+    let specs: &[GroupSpec] = match pat_set {
+        0 => &SPECS_V1,
+        1 => &SPECS_V2,
+        _ => return Err(format!("unsupported pattern set {pat_set}")),
+    };
     let mut sq_pats = [[(0u8, 0u16); MAX_SQ_PATS]; 64];
     let mut sq_pat_len = [0u8; 64];
-    let mut inst_canon_base = [0usize; N_PATS];
+    let mut inst_canon_base = [0usize; MAX_PATS];
     let mut canon0 = Vec::new();
     let mut canon1 = Vec::new();
-    let mut group_offsets = [(0usize, usize::default()); N_GROUPS];
+    let mut group_offsets = [(0usize, 0usize); MAX_GROUPS];
     let mut offset = 0usize;
     let mut pat_id = 0usize;
 
-    for (g, spec) in SPECS.iter().enumerate() {
+    for (g, spec) in specs.iter().enumerate() {
         let len = spec.base.len();
         let n_raw = 3usize.pow(len as u32);
         let canon_base = canon0.len();
@@ -218,26 +270,73 @@ fn build_tables(width: usize) -> Tables {
             pat_id += 1;
         }
     }
-    assert_eq!(pat_id, N_PATS);
+    let expected_pats = if pat_set == 0 { N_PATS_V1 } else { N_PATS_V2 };
+    assert_eq!(pat_id, expected_pats);
     assert!(MAX_RAW >= 3usize.pow(MAX_PAT_LEN as u32));
-    Tables {
+    Ok(Tables {
         sq_pats,
         sq_pat_len,
         inst_canon_base,
+        n_pats: pat_id,
+        n_groups: specs.len(),
         canon0,
         canon1,
         group_offsets,
         total_features: offset,
-    }
+    })
+}
+
+#[inline(always)]
+fn adj8(x: u64) -> u64 {
+    let e = (x & NOT_H) << 1;
+    let w = (x & NOT_A) >> 1;
+    let h = x | e | w;
+    e | w | (h << 8) | (h >> 8)
+}
+
+/// 16 D4-invariant global bitboard features quantized to `0..=1024` (`Q_ACT`),
+/// matching `python/train/pattern_nnue.py::global_features` bit-for-bit.
+#[inline(always)]
+fn global_features_i16(me: u64, opp: u64) -> [i16; GLOBAL_DIM_V2] {
+    let empty = !(me | opp);
+    let my_m = moves(me, opp);
+    let op_m = moves(opp, me);
+    let my_mob = my_m.count_ones();
+    let op_mob = op_m.count_ones();
+    let odd_q = ((empty & QUADS[0]).count_ones() & 1)
+        + ((empty & QUADS[1]).count_ones() & 1)
+        + ((empty & QUADS[2]).count_ones() & 1)
+        + ((empty & QUADS[3]).count_ones() & 1);
+    [
+        (my_mob.min(32) * 32) as i16,
+        (op_mob.min(32) * 32) as i16,
+        ((4 - my_mob.min(4)) * 256) as i16,
+        ((4 - op_mob.min(4)) * 256) as i16,
+        if my_mob == 0 { 1024 } else { 0 },
+        if op_mob == 0 { 1024 } else { 0 },
+        ((my_m & CORNERS).count_ones() * 256) as i16,
+        ((op_m & CORNERS).count_ones() * 256) as i16,
+        ((my_m & EDGES).count_ones().min(16) * 64) as i16,
+        ((op_m & EDGES).count_ones().min(16) * 64) as i16,
+        ((empty & adj8(opp)).count_ones().min(32) * 32) as i16,
+        ((empty & adj8(me)).count_ones().min(32) * 32) as i16,
+        (me.count_ones() * 16) as i16,
+        (opp.count_ones() * 16) as i16,
+        (odd_q * 256) as i16,
+        if (empty.count_ones() & 1) != 0 { 1024 } else { 0 },
+    ]
 }
 
 /// Per-ply incremental state for `PatternNnue` (stored inline without heap allocations).
 #[derive(Clone)]
 pub struct PatternFrame {
     /// Base-3 indices from perspective 0 (`empty=0, side0=1, side1=2`).
-    pat: [u16; N_PATS],
+    pat: [u16; MAX_PATS],
     /// `[acc0 (width), acc1 (width)]`, `i16` scaled by `QA`.
     acc: [i16; 2 * MAX_W],
+    /// Side-to-move and opponent bitboards (for `PNN2` global features).
+    me: u64,
+    opp: u64,
     /// `0` if perspective 0 is to move, `1` if perspective 1 is to move.
     side: u8,
     /// Total discs on the board (`4..=64`), for phase bucket selection.
@@ -272,6 +371,7 @@ pub struct PatternNnue {
     h1: usize,
     h2: usize,
     buckets: usize,
+    global_dim: usize,
     tables: Tables,
     /// `[total_features][width]` quantized to `i16` by `QA`.
     emb: Vec<i16>,
@@ -309,9 +409,14 @@ impl PatternNnue {
             *pos = end;
             Ok(s)
         };
-        if take(&mut pos, 4)? != MAGIC {
-            return Err("bad PNN1 magic".into());
-        }
+        let magic = take(&mut pos, 4)?;
+        let is_v2 = if magic == MAGIC_V1 {
+            false
+        } else if magic == MAGIC_V2 {
+            true
+        } else {
+            return Err("bad PNN1/PNN2 magic".into());
+        };
         let read_u16 = |pos: &mut usize| -> Result<u16, String> {
             Ok(u16::from_le_bytes(take(pos, 2)?.try_into().unwrap()))
         };
@@ -324,30 +429,42 @@ impl PatternNnue {
         };
 
         let ver = read_u16(&mut pos)?;
-        if ver != VERSION {
-            return Err(format!("unsupported PNN1 version {ver}"));
+        let expected_ver = if is_v2 { VERSION_V2 } else { VERSION_V1 };
+        if ver != expected_ver {
+            return Err(format!("unsupported PNN version {ver}, expected {expected_ver}"));
         }
         let width = usize::from(read_u16(&mut pos)?);
         let h1 = usize::from(read_u16(&mut pos)?);
         let h2 = usize::from(read_u16(&mut pos)?);
         let buckets = usize::from(read_u16(&mut pos)?);
+        let (pat_set, global_dim, has_policy) = if is_v2 {
+            let ps = read_u16(&mut pos)?;
+            let gd = usize::from(read_u16(&mut pos)?);
+            let flags = read_u16(&mut pos)?;
+            (ps, gd, (flags & 1) != 0)
+        } else {
+            (0u16, 0usize, true)
+        };
         let total_features = read_u32(&mut pos)? as usize;
 
         if width > MAX_W || h1 > MAX_H1 || h2 > MAX_H2 {
-            return Err(format!("PNN1 dims ({width}, {h1}, {h2}) exceed limits"));
+            return Err(format!("PNN dims ({width}, {h1}, {h2}) exceed limits"));
         }
-        let tables = build_tables(width);
+        if global_dim != 0 && global_dim != GLOBAL_DIM_V2 {
+            return Err(format!("unsupported global_dim {global_dim}"));
+        }
+        let tables = build_tables(width, pat_set)?;
         if total_features != tables.total_features {
             return Err(format!(
-                "PNN1 feature count {total_features}, expected {}",
+                "PNN feature count {total_features}, expected {}",
                 tables.total_features
             ));
         }
 
-        let scales = read_f32s(&mut pos, N_GROUPS)?;
+        let scales = read_f32s(&mut pos, tables.n_groups)?;
         let emb_raw = take(&mut pos, total_features * width)?;
         let mut emb = vec![0i16; total_features * width];
-        for (g, &(off, cnt)) in tables.group_offsets.iter().enumerate() {
+        for (g, &(off, cnt)) in tables.group_offsets[..tables.n_groups].iter().enumerate() {
             let s = scales[g] * QA;
             for f in off..off + cnt {
                 let base = f * width;
@@ -360,7 +477,7 @@ impl PatternNnue {
         let emb_bias_f = read_f32s(&mut pos, width)?;
         let emb_bias: Vec<i16> = emb_bias_f.iter().map(|&x| quant_i16(x, QA)).collect();
 
-        let in_dim = 2 * width;
+        let in_dim = 2 * width + global_dim;
         let fc1_w_all = read_f32s(&mut pos, buckets * h1 * in_dim)?;
         let fc1_b_all = read_f32s(&mut pos, buckets * h1)?;
         let fc2_w_all = read_f32s(&mut pos, buckets * h2 * h1)?;
@@ -368,10 +485,15 @@ impl PatternNnue {
         let val_w_all = read_f32s(&mut pos, buckets * h2)?;
         let val_b = read_f32s(&mut pos, buckets)?;
         let skip_w_all = read_f32s(&mut pos, buckets * in_dim)?;
-        let pol_w_raw = read_f32s(&mut pos, 64 * h1)?;
-        let pol_b_vec = read_f32s(&mut pos, 64)?;
-        let mut policy_b = [0.; 64];
-        policy_b.copy_from_slice(&pol_b_vec);
+        let (policy_w, policy_b) = if has_policy {
+            let pol_w_raw = read_f32s(&mut pos, 64 * h1)?;
+            let pol_b_vec = read_f32s(&mut pos, 64)?;
+            let mut pb = [0.; 64];
+            pb.copy_from_slice(&pol_b_vec);
+            (transpose(&pol_w_raw, 64, h1), pb)
+        } else {
+            (vec![0.; 64 * h1], [0.; 64])
+        };
 
         let mut heads = Vec::with_capacity(buckets);
         for b in 0..buckets {
@@ -424,23 +546,36 @@ impl PatternNnue {
             h1,
             h2,
             buckets,
+            global_dim,
             tables,
             emb,
             emb_bias,
             heads,
-            policy_w: transpose(&pol_w_raw, 64, h1),
+            policy_w,
             policy_b,
         })
     }
 
     pub fn new_frames(&self, count: usize) -> Vec<PatternFrame> {
-        vec![PatternFrame { pat: [0u16; N_PATS], acc: [0i16; 2 * MAX_W], side: 0, discs: 4 }; count]
+        vec![
+            PatternFrame {
+                pat: [0u16; MAX_PATS],
+                acc: [0i16; 2 * MAX_W],
+                me: 0,
+                opp: 0,
+                side: 0,
+                discs: 4,
+            };
+            count
+        ]
     }
 
     /// Recompute patterns and accumulators from scratch (root is perspective 0).
     pub fn refresh(&self, frame: &mut PatternFrame, me: u64, opp: u64) {
         let w = self.width;
-        frame.pat = [0u16; N_PATS];
+        frame.pat = [0u16; MAX_PATS];
+        frame.me = me;
+        frame.opp = opp;
         frame.side = 0;
         frame.discs = (me | opp).count_ones() as u8;
 
@@ -467,7 +602,7 @@ impl PatternNnue {
         let a1 = &mut rest[..w];
         a0.copy_from_slice(&self.emb_bias);
         a1.copy_from_slice(&self.emb_bias);
-        for p in 0..N_PATS {
+        for p in 0..self.tables.n_pats {
             let idx = self.tables.inst_canon_base[p] + usize::from(frame.pat[p]);
             let f0 = self.tables.canon0[idx] as usize;
             let f1 = self.tables.canon1[idx] as usize;
@@ -524,6 +659,7 @@ impl PatternNnue {
     pub fn play(&self, parent: &PatternFrame, child: &mut PatternFrame, sq: u32, flips: u64) {
         let w = self.width;
         child.pat = parent.pat;
+        (child.me, child.opp) = play(parent.me, parent.opp, sq, flips);
         child.side = parent.side ^ 1;
         child.discs = parent.discs + 1;
 
@@ -600,6 +736,8 @@ impl PatternNnue {
         let w2 = 2 * self.width;
         child.pat = parent.pat;
         child.acc[..w2].copy_from_slice(&parent.acc[..w2]);
+        child.me = parent.opp;
+        child.opp = parent.me;
         child.side = parent.side ^ 1;
         child.discs = parent.discs;
     }
@@ -663,6 +801,21 @@ impl PatternNnue {
                     for j in 0..H1 {
                         h[j] += i32::from(xv) * i32::from(row[j]);
                     }
+                }
+            }
+        }
+        if self.global_dim == GLOBAL_DIM_V2 {
+            let g = global_features_i16(frame.me, frame.opp);
+            let gbase = 2 * w;
+            for (i, &xv) in g.iter().enumerate() {
+                if xv == 0 {
+                    continue;
+                }
+                let ix = gbase + i;
+                skip_i32 += i32::from(xv) * i32::from(sw[ix]);
+                let row = &rows1[ix];
+                for j in 0..H1 {
+                    h[j] += i32::from(xv) * i32::from(row[j]);
                 }
             }
         }
@@ -739,6 +892,22 @@ impl PatternNnue {
                 }
             }
         }
+        if self.global_dim == GLOBAL_DIM_V2 {
+            let g = global_features_i16(frame.me, frame.opp);
+            let gbase = 2 * w;
+            for (i, &xv) in g.iter().enumerate() {
+                if xv == 0 {
+                    continue;
+                }
+                let ix = gbase + i;
+                let xv = i32::from(xv);
+                skip_i32 += xv * i32::from(head.skip_w[ix]);
+                let row = &head.fc1_w[ix * nh1..(ix + 1) * nh1];
+                for j in 0..nh1 {
+                    h[j] += xv * i32::from(row[j]);
+                }
+            }
+        }
         let sh = head.shift1;
         let half = if sh > 0 { 1i32 << (sh - 1) } else { 0 };
         let mut acc = [0i32; MAX_H2];
@@ -783,6 +952,21 @@ impl PatternNnue {
                     for j in 0..nh1 {
                         h[j] += xv * i32::from(row[j]);
                     }
+                }
+            }
+        }
+        if self.global_dim == GLOBAL_DIM_V2 {
+            let g = global_features_i16(frame.me, frame.opp);
+            let gbase = 2 * w;
+            for (i, &xv) in g.iter().enumerate() {
+                if xv == 0 {
+                    continue;
+                }
+                let ix = gbase + i;
+                let xv = i32::from(xv);
+                let row = &head.fc1_w[ix * nh1..(ix + 1) * nh1];
+                for j in 0..nh1 {
+                    h[j] += xv * i32::from(row[j]);
                 }
             }
         }

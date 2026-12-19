@@ -14,7 +14,9 @@ import argparse
 import glob
 import json
 import math
+import shutil
 import struct
+import subprocess
 import time
 from pathlib import Path
 
@@ -24,13 +26,109 @@ import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
 MAGIC = b"PNN1"
+MAGIC_V2 = b"PNN2"
 VERSION = 1
+VERSION_V2 = 2
 N_BUCKETS = 8
+GLOBAL_DIM_V2 = 16
 QA = 512.0
 
 AB_RECORD = np.dtype(
     [("me", "<u8"), ("opp", "<u8"), ("score", "<i2"), ("result", "i1"), ("move", "u1")]
 )
+
+
+def _u64_to_i64(v: int) -> int:
+    return v - (1 << 64) if v >= (1 << 63) else v
+
+
+_INNER_COLS = 0x7E7E7E7E7E7E7E7E
+_INNER = 0x007E7E7E7E7E7E00
+_NOT_H = 0x7F7F7F7F7F7F7F7F
+_NOT_A = _u64_to_i64(0xFEFEFEFEFEFEFEFE)
+_CORNERS = _u64_to_i64(0x8100000000000081)
+_EDGES = _u64_to_i64(0xFF818181818181FF)
+_Q0 = 0x000000000F0F0F0F
+_Q1 = 0x00000000F0F0F0F0
+_Q2 = 0x0F0F0F0F00000000
+_Q3 = _u64_to_i64(0xF0F0F0F000000000)
+
+
+def _lshr(x: torch.Tensor, s: int) -> torch.Tensor:
+    return (x >> s) & ((1 << (64 - s)) - 1)
+
+
+def _popcnt(x: torch.Tensor) -> torch.Tensor:
+    x = x - ((x >> 1) & 0x5555555555555555)
+    x = (x & 0x3333333333333333) + ((x >> 2) & 0x3333333333333333)
+    x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0F
+    return (((x * 0x0101010101010101) >> 56) & 0xFF).float()
+
+
+def _bb_lines(me: torch.Tensor, mask: torch.Tensor, s: int) -> torch.Tensor:
+    left = mask & (me << s)
+    right = mask & _lshr(me, s)
+    for _ in range(5):
+        left = left | (mask & (left << s))
+        right = right | (mask & _lshr(right, s))
+    return (left << s) | _lshr(right, s)
+
+
+def _bb_moves(me: torch.Tensor, opp: torch.Tensor) -> torch.Tensor:
+    empty = ~(me | opp)
+    h = opp & _INNER_COLS
+    d = opp & _INNER
+    return (
+        _bb_lines(me, h, 1)
+        | _bb_lines(me, opp, 8)
+        | _bb_lines(me, d, 7)
+        | _bb_lines(me, d, 9)
+    ) & empty
+
+
+def _bb_adj8(x: torch.Tensor) -> torch.Tensor:
+    e = (x & _NOT_H) << 1
+    w = _lshr(x & _NOT_A, 1)
+    h = x | e | w
+    return e | w | (h << 8) | _lshr(h, 8)
+
+
+def global_features(me_u64: torch.Tensor, opp_u64: torch.Tensor) -> torch.Tensor:
+    """16 D4-invariant global bitboard features in [0, 1], matching
+    ``rust/nnue/src/pattern.rs::global_features_i16`` bit-for-bit."""
+    empty = ~(me_u64 | opp_u64)
+    my_m = _bb_moves(me_u64, opp_u64)
+    op_m = _bb_moves(opp_u64, me_u64)
+    my_mob = _popcnt(my_m)
+    op_mob = _popcnt(op_m)
+    odd_q = (
+        (_popcnt(empty & _Q0).long() & 1)
+        + (_popcnt(empty & _Q1).long() & 1)
+        + (_popcnt(empty & _Q2).long() & 1)
+        + (_popcnt(empty & _Q3).long() & 1)
+    ).float() / 4.0
+    return torch.stack(
+        [
+            (my_mob / 32.0).clamp(max=1.0),
+            (op_mob / 32.0).clamp(max=1.0),
+            (4.0 - my_mob.clamp(max=4.0)) / 4.0,
+            (4.0 - op_mob.clamp(max=4.0)) / 4.0,
+            (my_mob == 0).float(),
+            (op_mob == 0).float(),
+            _popcnt(my_m & _CORNERS) / 4.0,
+            _popcnt(op_m & _CORNERS) / 4.0,
+            (_popcnt(my_m & _EDGES) / 16.0).clamp(max=1.0),
+            (_popcnt(op_m & _EDGES) / 16.0).clamp(max=1.0),
+            (_popcnt(empty & _bb_adj8(opp_u64)) / 32.0).clamp(max=1.0),
+            (_popcnt(empty & _bb_adj8(me_u64)) / 32.0).clamp(max=1.0),
+            _popcnt(me_u64) / 64.0,
+            _popcnt(opp_u64) / 64.0,
+            odd_q,
+            (_popcnt(empty).long() & 1).float(),
+        ],
+        dim=1,
+    )
+
 
 # ── Shared pattern specification (must match rust/nnue/src/pattern.rs) ────────
 # (name, base squares (row, col), symmetry mode, mirror permutation or None)
@@ -74,6 +172,49 @@ PATTERN_SPECS: list[tuple[str, list[tuple[int, int]], str, list[int] | None]] = 
     ("diag4", [(i, i + 4) for i in range(4)], "rot4", list(reversed(range(4)))),
 ]
 
+# Egaroucid-class 12-group pattern set (pat_set=1): replaces corner2x4 with
+# corner2x5 (10 sq) and adds triangle10 (10 sq), 50 instances, 143 766 states.
+PATTERN_SPECS_V2: list[tuple[str, list[tuple[int, int]], str, list[int] | None]] = [
+    s
+    if s[0] != "corner2x4"
+    else (
+        "corner2x5",
+        [
+            (0, 0),
+            (0, 1),
+            (0, 2),
+            (0, 3),
+            (0, 4),
+            (1, 0),
+            (1, 1),
+            (1, 2),
+            (1, 3),
+            (1, 4),
+        ],
+        "d4",
+        None,
+    )
+    for s in PATTERN_SPECS
+] + [
+    (
+        "triangle10",
+        [
+            (0, 0),
+            (0, 1),
+            (0, 2),
+            (0, 3),
+            (1, 0),
+            (1, 1),
+            (1, 2),
+            (2, 0),
+            (2, 1),
+            (3, 0),
+        ],
+        "rot4",
+        [0, 4, 7, 9, 1, 5, 8, 2, 6, 3],
+    )
+]
+
 MAX_PAT_LEN = 10
 MAX_RAW_STATES = 3**MAX_PAT_LEN  # 59 049
 
@@ -89,15 +230,16 @@ def _apply_rot(sq_list: list[tuple[int, int]], k: int) -> list[tuple[int, int]]:
     return out
 
 
-def build_pattern_tables():
-    """Return canonicalization tables and the 46 pattern instances."""
+def build_pattern_tables(pat_set: int = 0):
+    """Return canonicalization tables and pattern instances for ``pat_set``."""
+    specs = PATTERN_SPECS if pat_set == 0 else PATTERN_SPECS_V2
     inst_squares = []
     inst_group = []
-    canon_table = np.zeros((len(PATTERN_SPECS), MAX_RAW_STATES), dtype=np.int64)
+    canon_table = np.zeros((len(specs), MAX_RAW_STATES), dtype=np.int64)
     group_offsets = []
     offset = 0
 
-    for g, (_name, base, mode, mirror) in enumerate(PATTERN_SPECS):
+    for g, (_name, base, mode, mirror) in enumerate(specs):
         length = len(base)
         n_raw = 3**length
         if mirror is None:
@@ -149,32 +291,45 @@ def build_pattern_tables():
 
 
 class PatternNnue(nn.Module):
-    """46-pattern symmetric NNUE with 8 game-phase MLP buckets."""
+    """Symmetric pattern NNUE (`PNN1` / `PNN2`) with optional 16 global
+    bitboard features and per-phase MLP buckets."""
 
     def __init__(
-        self, width: int = 48, h1: int = 64, h2: int = 32, buckets: int = N_BUCKETS
+        self,
+        width: int = 48,
+        h1: int = 64,
+        h2: int = 32,
+        buckets: int = N_BUCKETS,
+        pat_set: int = 0,
+        global_dim: int = 0,
     ):
         super().__init__()
-        inst_sq, inst_grp, canon, group_offsets, total_features = build_pattern_tables()
+        inst_sq, inst_grp, canon, group_offsets, total_features = build_pattern_tables(
+            pat_set
+        )
         self.width = width
         self.h1 = h1
         self.h2 = h2
         self.buckets = buckets
+        self.pat_set = pat_set
+        self.global_dim = global_dim
+        self.n_pats = len(inst_sq)
         self.total_features = total_features
         self.group_offsets = group_offsets
 
-        self.register_buffer("inst_sq", torch.from_numpy(inst_sq))  # (46, 10)
-        self.register_buffer("inst_grp", torch.from_numpy(inst_grp))  # (46,)
-        self.register_buffer("canon_table", torch.from_numpy(canon))  # (11, 59049)
+        self.register_buffer("inst_sq", torch.from_numpy(inst_sq))
+        self.register_buffer("inst_grp", torch.from_numpy(inst_grp))
+        self.register_buffer("canon_table", torch.from_numpy(canon))
         self.register_buffer(
             "pow3", torch.tensor([3**i for i in range(MAX_PAT_LEN)], dtype=torch.long)
         )
+        self.register_buffer("bit_shifts", torch.arange(64, dtype=torch.long))
 
         self.emb = nn.Embedding(total_features, width)
         nn.init.normal_(self.emb.weight, std=0.05)
         self.emb_bias = nn.Parameter(torch.zeros(width))
 
-        in_dim = 2 * width
+        in_dim = 2 * width + global_dim
         self.fc1_w = nn.Parameter(torch.empty(buckets, h1, in_dim))
         self.fc1_b = nn.Parameter(torch.zeros(buckets, h1))
         self.fc2_w = nn.Parameter(torch.empty(buckets, h2, h1))
@@ -229,7 +384,14 @@ class PatternNnue(nn.Module):
         q = (b * QA).round() / QA
         return b + (q - b).detach()
 
-    def forward(self, me: torch.Tensor, opp: torch.Tensor, fake_quant: bool = False):
+    def forward(
+        self,
+        me: torch.Tensor,
+        opp: torch.Tensor,
+        fake_quant: bool = False,
+        me_u64: torch.Tensor | None = None,
+        opp_u64: torch.Tensor | None = None,
+    ):
         """Returns ``(policy_logits (B, 64), value_raw (B,), margin (B,))``."""
         idx_me, idx_opp = self.extract_patterns(me, opp)
         w = self._quant_emb_weight(fake_quant)
@@ -237,6 +399,11 @@ class PatternNnue(nn.Module):
         acc_me = F.embedding_bag(idx_me, w, mode="sum") + b_emb
         acc_opp = F.embedding_bag(idx_opp, w, mode="sum") + b_emb
         x = torch.cat((acc_me, acc_opp), dim=1).clamp(0.0, 1.0).square()  # (B, 2W)
+        if self.global_dim == GLOBAL_DIM_V2:
+            if me_u64 is None or opp_u64 is None:
+                me_u64 = ((me > 0.5).long() << self.bit_shifts).sum(dim=1)
+                opp_u64 = ((opp > 0.5).long() << self.bit_shifts).sum(dim=1)
+            x = torch.cat((x, global_features(me_u64, opp_u64)), dim=1)
 
         discs = ((me > 0.5).long() + (opp > 0.5).long()).sum(dim=1)
         d = (discs - 4).clamp(min=0)
@@ -266,7 +433,7 @@ class PatternNnue(nn.Module):
 
 
 def export_pnn1(model: PatternNnue, path: Path) -> dict:
-    """Write the quantized ``PNN1`` binary read by ``rust/nnue``."""
+    """Write the quantized ``PNN1`` or ``PNN2`` binary read by ``rust/nnue``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     w = model.emb.weight.detach().float().cpu().numpy()
     scales = np.zeros(len(model.group_offsets), dtype=np.float32)
@@ -279,29 +446,53 @@ def export_pnn1(model: PatternNnue, path: Path) -> dict:
             np.int8
         )
 
+    is_v2 = model.pat_set != 0 or model.global_dim != 0
     with open(path, "wb") as f:
-        f.write(
-            struct.pack(
-                "<4sHHHHHI",
-                MAGIC,
-                VERSION,
-                model.width,
-                model.h1,
-                model.h2,
-                model.buckets,
-                model.total_features,
+        if is_v2:
+            f.write(
+                struct.pack(
+                    "<4sHHHHHHHHI",
+                    MAGIC_V2,
+                    VERSION_V2,
+                    model.width,
+                    model.h1,
+                    model.h2,
+                    model.buckets,
+                    model.pat_set,
+                    model.global_dim,
+                    0,  # flags: no legacy policy head
+                    model.total_features,
+                )
             )
-        )
+        else:
+            f.write(
+                struct.pack(
+                    "<4sHHHHHI",
+                    MAGIC,
+                    VERSION,
+                    model.width,
+                    model.h1,
+                    model.h2,
+                    model.buckets,
+                    model.total_features,
+                )
+            )
         f.write(scales.tobytes())
         f.write(emb_q.tobytes())
         f.write(model.emb_bias.detach().float().cpu().numpy().tobytes())
         for name in ("fc1_w", "fc1_b", "fc2_w", "fc2_b", "val_w", "val_b", "skip_w"):
             f.write(getattr(model, name).detach().float().cpu().numpy().tobytes())
-        f.write(model.policy.weight.detach().float().cpu().numpy().tobytes())
-        f.write(model.policy.bias.detach().float().cpu().numpy().tobytes())
+        if not is_v2:
+            f.write(model.policy.weight.detach().float().cpu().numpy().tobytes())
+            f.write(model.policy.bias.detach().float().cpu().numpy().tobytes())
 
     size_kb = path.stat().st_size / 1024
-    return dict(bytes=path.stat().st_size, kb=round(size_kb, 1), scales=scales.tolist())
+    return dict(
+        bytes=path.stat().st_size,
+        kb=round(size_kb, 1),
+        scales=scales.tolist(),
+        fmt="PNN2 v2 int8-emb" if is_v2 else "PNN1 v1 int8-emb",
+    )
 
 
 def _pack_u64(plane: np.ndarray) -> np.ndarray:
@@ -714,15 +905,21 @@ def train_supervised(args):
             "need at least one of --ab-data, --duel, --replay, --sp-shards"
         )
 
-    model = PatternNnue(args.width, args.h1, args.h2, args.buckets).to(device)
+    pat_set = getattr(args, "pat_set", 0)
+    global_dim = GLOBAL_DIM_V2 if getattr(args, "global_feats", False) else 0
+    model = PatternNnue(
+        args.width, args.h1, args.h2, args.buckets, pat_set, global_dim
+    ).to(device)
     if args.init:
         ckpt = torch.load(args.init, map_location=device, weights_only=True)
         sd = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
-        model.load_state_dict(sd)
+        model.load_state_dict(sd, strict=False)
         print(f"initialized weights from {args.init}", flush=True)
     n_params = sum(p.numel() for p in model.parameters())
     print(
-        f"PatternNnue(width={args.width}, h1={args.h1}, h2={args.h2}, "
+        f"PatternNnue(pat_set={pat_set}, n_pats={model.n_pats}, "
+        f"feats={model.total_features:,}, global={global_dim}, "
+        f"width={args.width}, h1={args.h1}, h2={args.h2}, "
         f"buckets={args.buckets}) params={n_params:,} target={args.target} "
         f"loss={args.loss} lam={args.lam} teacher_frac={args.teacher_frac}",
         flush=True,
@@ -756,7 +953,9 @@ def train_supervised(args):
                 e = min(s + 4096, len(me_s))
                 me = _unpack_u64(me_s[s:e], shifts)
                 opp = _unpack_u64(opp_s[s:e], shifts)
-                _, vraw, _ = model(me, opp, fake_quant=fake_quant)
+                _, vraw, _ = model(
+                    me, opp, fake_quant=fake_quant, me_u64=me_s[s:e], opp_u64=opp_s[s:e]
+                )
                 pred = vraw.float() if linear else torch.tanh(vraw.float())
                 mses.append(F.mse_loss(pred, v_s[s:e]))
         return torch.stack(mses).mean().item()
@@ -806,7 +1005,7 @@ def train_supervised(args):
             hm = pool["hm"][idx] > 0
         me = _unpack_u64(me_b, shifts)[:, perm]
         opp = _unpack_u64(opp_b, shifts)[:, perm]
-        return me, opp, v, mar, hm
+        return me, opp, me_b, opp_b, v, mar, hm
 
     start = time.monotonic()
     best = math.inf
@@ -820,11 +1019,13 @@ def train_supervised(args):
             opt.param_groups[0]["lr"] = args.lr * 2.0 * lr_mult
             opt.param_groups[1]["lr"] = args.lr * lr_mult
 
-            me, opp, v, mar, hm = sample_batch(syms[step % 8])
+            me, opp, me_b, opp_b, v, mar, hm = sample_batch(syms[step % 8])
             with torch.autocast(
                 device, dtype=torch.bfloat16, enabled=(device == "cuda")
             ):
-                _, vraw, mhat = model(me, opp, fake_quant=fake_quant)
+                _, vraw, mhat = model(
+                    me, opp, fake_quant=fake_quant, me_u64=me_b, opp_u64=opp_b
+                )
             vf = vraw.float()
             if args.target == "disc":
                 val_loss = F.huber_loss(vf, v, delta=2.0)
@@ -868,6 +1069,8 @@ def train_supervised(args):
                             h1=args.h1,
                             h2=args.h2,
                             buckets=args.buckets,
+                            pat_set=pat_set,
+                            global_dim=global_dim,
                             target=args.target,
                         ),
                         metrics=row,
@@ -882,16 +1085,249 @@ def train_supervised(args):
                     loss=ev.get("duel_mse", ev.get("ab_mse", 0.0)),
                     validation=ev,
                     architecture=(
-                        f"PatternNnue(46 pats, 61389 states, W={args.width}, "
+                        f"PatternNnue({model.n_pats} pats, "
+                        f"{model.total_features} states, "
+                        f"global={global_dim}, W={args.width}, "
                         f"H1={args.h1}, H2={args.h2}, {args.buckets} buckets)"
                     ),
-                    format="PNN1 v1 int8-emb",
+                    format=info["fmt"],
                     size_kb=info["kb"],
                 )
                 out.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
 
     ev_q = evaluate(fake_quant=True)
     print("final quantized eval:", json.dumps(ev_q), flush=True)
+    return ev_q
+
+
+def _run_json(cmd: list[str]) -> dict:
+    print("$ " + " ".join(cmd), flush=True)
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    return json.loads(out.strip().splitlines()[-1])
+
+
+def _run_proxy(proxy_bin: str, proxy_data: str, net_path: Path) -> dict:
+    cmd = [proxy_bin, "score", "--data", proxy_data, str(net_path)]
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    line = out.strip().splitlines()[-1].split()
+    return dict(
+        wld_pct=float(line[1].rstrip("%")),
+        mse=float(line[2]),
+        corr_d=float(line[3]),
+        rmse_d=float(line[4]),
+        ns_ev=float(line[5]),
+    )
+
+
+def _pool_matches(m1: dict, m2: dict) -> dict:
+    g1, g2 = float(m1["games"]), float(m2["games"])
+    g = g1 + g2
+    s = (m1["score"] * g1 + m2["score"] * g2) / g
+    # Approximate SE from combined pair count (conservative binomial SE per game).
+    se = math.sqrt(max(s * (1.0 - s), 1e-6) / g)
+
+    def elo(p: float) -> float:
+        return -400.0 * math.log10(1.0 / min(max(p, 1e-3), 1.0 - 1e-3) - 1.0)
+
+    return dict(
+        games=int(g),
+        score=round(s, 4),
+        elo=round(elo(s), 1),
+        elo_lo=round(elo(s - 1.96 * se), 1),
+        elo_hi=round(elo(s + 1.96 * se), 1),
+    )
+
+
+def run_loop(args):
+    """Multi-generation alpha-beta self-play → train → proxy → gate loop."""
+    run = Path(args.run)
+    run.mkdir(parents=True, exist_ok=True)
+    logfile = open(run / "log.jsonl", "a")  # noqa: SIM115
+
+    def record(row: dict):
+        logfile.write(json.dumps(row) + "\n")
+        logfile.flush()
+        print("LOOP:", json.dumps(row), flush=True)
+
+    gen0_bin = run / "gen000.bin"
+    gen0_pt = run / "gen000.pt"
+    if not gen0_bin.exists():
+        shutil.copy2(args.init_bin, gen0_bin)
+        if args.init_pt and Path(args.init_pt).exists():
+            shutil.copy2(args.init_pt, gen0_pt)
+    best_bin = run / "best.bin"
+    best_pt = run / "best.pt"
+    if not best_bin.exists():
+        shutil.copy2(gen0_bin, best_bin)
+        if gen0_pt.exists():
+            shutil.copy2(gen0_pt, best_pt)
+
+    existing = sorted(run.glob("gen[0-9][0-9][0-9].bin"))
+    gen = max(int(p.stem[3:]) for p in existing)
+    if args.proxy_bin and args.proxy_data and gen == 0:
+        record(
+            dict(
+                gen=0,
+                kind="proxy",
+                **_run_proxy(args.proxy_bin, args.proxy_data, best_bin),
+            )
+        )
+
+    while gen < args.gens:
+        data_file = run / f"data{gen:03d}.bin"
+        if not data_file.exists():
+            tmp = data_file.with_suffix(".tmp")
+            sp_cmd = [
+                args.selfplay_bin,
+                "--weights",
+                str(best_bin),
+                "--out",
+                str(tmp),
+                "--games",
+                str(args.games),
+                "--depth",
+                str(args.depth),
+                "--threads",
+                str(args.threads),
+                "--solve-empties",
+                str(args.solve_empties),
+                "--keep-solved",
+                str(args.keep_solved),
+                "--random-plies",
+                args.random_plies,
+                "--standard-frac",
+                str(args.standard_frac),
+                "--midgame-rand",
+                str(args.midgame_rand),
+                "--seed",
+                str(args.seed + gen * 1_000_000),
+            ]
+            stats = _run_json(sp_cmd)
+            tmp.replace(data_file)
+            record(dict(gen=gen, kind="selfplay", **stats))
+
+        # Sliding window of recent loop generations + optional seed AB data.
+        win_files = [
+            str(run / f"data{g:03d}.bin")
+            for g in range(max(0, gen - args.window + 1), gen + 1)
+            if (run / f"data{g:03d}.bin").exists()
+        ]
+        if args.seed_ab_data and gen < args.seed_ab_gens:
+            win_files = list(args.seed_ab_data) + win_files
+
+        nxt_bin = run / f"gen{gen + 1:03d}.bin"
+        nxt_pt = run / f"gen{gen + 1:03d}.pt"
+        train_args = argparse.Namespace(
+            replay=args.replay,
+            duel=args.duel,
+            ab_data=win_files,
+            sp_shards=args.sp_shards,
+            max_sp_positions=args.max_sp_positions,
+            init=best_pt if (not args.from_scratch and best_pt.exists()) else None,
+            out=nxt_bin,
+            width=args.width,
+            h1=args.h1,
+            h2=args.h2,
+            buckets=args.buckets,
+            pat_set=args.pat_set,
+            global_feats=args.global_feats,
+            steps=args.steps,
+            batch=args.batch,
+            lr=args.lr,
+            emb_wd=args.emb_wd,
+            lam=args.lam,
+            teacher_frac=args.teacher_frac,
+            margin_weight=args.margin_weight,
+            qat_frac=args.qat_frac,
+            target=args.target,
+            loss=args.loss,
+            seed=args.seed + gen + 1,
+        )
+        t0 = time.monotonic()
+        ev = train_supervised(train_args)
+        record(
+            dict(
+                gen=gen + 1,
+                kind="train",
+                seconds=round(time.monotonic() - t0, 1),
+                n_ab_files=len(win_files),
+                **ev,
+            )
+        )
+
+        if args.proxy_bin and args.proxy_data:
+            px = _run_proxy(args.proxy_bin, args.proxy_data, nxt_bin)
+            record(dict(gen=gen + 1, kind="proxy", **px))
+
+        # Gate against current best and against fixed anchor (v3.1).
+        m_prev = _run_json(
+            [
+                args.match_bin,
+                f"ab:{nxt_bin}",
+                f"ab:{best_bin}",
+                "--ms",
+                str(args.match_ms),
+                "--threads",
+                "1",
+                "--pairs",
+                str(args.match_pairs),
+                "--parallel",
+                str(args.match_parallel),
+                "--seed",
+                str(20000 + gen * 1000),
+            ]
+        )
+        record(dict(gen=gen + 1, kind="vs_best", **m_prev))
+
+        m_anc = _run_json(
+            [
+                args.match_bin,
+                f"ab:{nxt_bin}",
+                f"ab:{args.anchor}",
+                "--ms",
+                str(args.match_ms),
+                "--threads",
+                "1",
+                "--pairs",
+                str(args.match_pairs),
+                "--parallel",
+                str(args.match_parallel),
+                "--seed",
+                str(30000 + gen * 1000),
+            ]
+        )
+        record(dict(gen=gen + 1, kind="vs_anchor", **m_anc))
+
+        # Auto-extend promising anchor matches (>= 52%) to 1000 pooled games.
+        if m_anc["score"] >= 0.52 and args.extend_pairs > 0:
+            m_ext = _run_json(
+                [
+                    args.match_bin,
+                    f"ab:{nxt_bin}",
+                    f"ab:{args.anchor}",
+                    "--ms",
+                    str(args.match_ms),
+                    "--threads",
+                    "1",
+                    "--pairs",
+                    str(args.extend_pairs),
+                    "--parallel",
+                    str(args.match_parallel),
+                    "--seed",
+                    str(40000 + gen * 1000),
+                ]
+            )
+            pooled = _pool_matches(m_anc, m_ext)
+            record(dict(gen=gen + 1, kind="vs_anchor_1000", **pooled))
+
+        # Promote if not weaker than current best (avoids regressing data gen).
+        if m_prev["score"] >= 0.495:
+            shutil.copy2(nxt_bin, best_bin)
+            if nxt_pt.exists():
+                shutil.copy2(nxt_pt, best_pt)
+            record(dict(gen=gen + 1, kind="promote", score=m_prev["score"]))
+
+        gen += 1
 
 
 def main():
@@ -917,6 +1353,8 @@ def main():
     tr.add_argument("--h1", type=int, default=64)
     tr.add_argument("--h2", type=int, default=32)
     tr.add_argument("--buckets", type=int, default=N_BUCKETS)
+    tr.add_argument("--pat-set", type=int, default=0, choices=(0, 1))
+    tr.add_argument("--global-feats", action="store_true")
     tr.add_argument("--steps", type=int, default=30000)
     tr.add_argument("--batch", type=int, default=4096)
     tr.add_argument("--lr", type=float, default=1.5e-3)
@@ -930,9 +1368,62 @@ def main():
     )
     tr.add_argument("--loss", choices=("mse", "bce"), default="mse")
     tr.add_argument("--seed", type=int, default=42)
+
+    lo = sub.add_parser("loop")
+    lo.add_argument("--run", required=True)
+    lo.add_argument("--init-bin", type=Path, required=True)
+    lo.add_argument("--init-pt", type=Path)
+    lo.add_argument("--anchor", type=Path, required=True)
+    lo.add_argument("--selfplay-bin", required=True)
+    lo.add_argument("--match-bin", required=True)
+    lo.add_argument("--proxy-bin")
+    lo.add_argument("--proxy-data")
+    lo.add_argument("--replay", type=Path)
+    lo.add_argument("--duel", type=Path)
+    lo.add_argument("--sp-shards", nargs="+")
+    lo.add_argument("--max-sp-positions", type=int, default=0)
+    lo.add_argument("--seed-ab-data", nargs="+")
+    lo.add_argument("--seed-ab-gens", type=int, default=2)
+    lo.add_argument("--gens", type=int, default=10)
+    lo.add_argument("--games", type=int, default=65000)
+    lo.add_argument("--depth", type=int, default=6)
+    lo.add_argument("--solve-empties", type=int, default=18)
+    lo.add_argument("--keep-solved", type=float, default=0.45)
+    lo.add_argument("--random-plies", default="4..16")
+    lo.add_argument("--standard-frac", type=float, default=0.15)
+    lo.add_argument("--midgame-rand", type=float, default=0.05)
+    lo.add_argument("--threads", type=int, default=40)
+    lo.add_argument("--window", type=int, default=6)
+    lo.add_argument("--from-scratch", action="store_true")
+    lo.add_argument("--width", type=int, default=48)
+    lo.add_argument("--h1", type=int, default=64)
+    lo.add_argument("--h2", type=int, default=32)
+    lo.add_argument("--buckets", type=int, default=N_BUCKETS)
+    lo.add_argument("--pat-set", type=int, default=0, choices=(0, 1))
+    lo.add_argument("--global-feats", action="store_true")
+    lo.add_argument("--steps", type=int, default=30000)
+    lo.add_argument("--batch", type=int, default=4096)
+    lo.add_argument("--lr", type=float, default=6e-4)
+    lo.add_argument("--emb-wd", type=float, default=8e-4)
+    lo.add_argument("--lam", type=float, default=0.50)
+    lo.add_argument("--teacher-frac", type=float, default=0.15)
+    lo.add_argument("--margin-weight", type=float, default=0.25)
+    lo.add_argument("--qat-frac", type=float, default=0.65)
+    lo.add_argument(
+        "--target", choices=("wdl", "wdl_soft", "disc", "disc_tanh"), default="wdl"
+    )
+    lo.add_argument("--loss", choices=("mse", "bce"), default="mse")
+    lo.add_argument("--match-ms", type=int, default=100)
+    lo.add_argument("--match-pairs", type=int, default=100)
+    lo.add_argument("--match-parallel", type=int, default=16)
+    lo.add_argument("--extend-pairs", type=int, default=400)
+    lo.add_argument("--seed", type=int, default=1000)
+
     a = p.parse_args()
     if a.cmd == "train":
         train_supervised(a)
+    else:
+        run_loop(a)
 
 
 if __name__ == "__main__":

@@ -52,7 +52,7 @@ pub enum AccStack {
 
 impl Nnue {
     pub fn load(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.starts_with(b"PNN1") {
+        if bytes.starts_with(b"PNN1") || bytes.starts_with(b"PNN2") {
             PatternNnue::load(bytes).map(Self::Pattern)
         } else {
             SquareNnue::load(bytes).map(Self::Squares)

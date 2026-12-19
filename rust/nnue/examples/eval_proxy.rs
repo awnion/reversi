@@ -265,7 +265,7 @@ fn cmd_score(args: &[String]) {
         for (&v, &(_, _, diff)) in preds.iter().zip(&positions) {
             let vf = f64::from(v);
             let df = f64::from(diff);
-            let y = df.signum();
+            let y = f64::from(diff.signum());
             if diff != 0 {
                 decisive += 1;
                 if (vf > 0. && diff > 0) || (vf < 0. && diff < 0) {

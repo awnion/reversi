@@ -191,3 +191,134 @@ fn a_timed_search_returns_in_time_with_a_legal_move() {
         assert!(result.depth >= 3, "depth {}", result.depth);
     }
 }
+
+fn build_synthetic_pnn2(pat_set: u16, global_dim: u16) -> Vec<u8> {
+    let width = 32usize;
+    let h1 = 32usize;
+    let h2 = 32usize;
+    let buckets = 8usize;
+    let (n_groups, total_features) =
+        if pat_set == 0 { (11usize, 61_389usize) } else { (12, 143_766) };
+    let in_dim = 2 * width + usize::from(global_dim);
+    let mut out = Vec::new();
+    out.extend_from_slice(b"PNN2");
+    for v in [2u16, width as u16, h1 as u16, h2 as u16, buckets as u16, pat_set, global_dim, 0u16] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&(total_features as u32).to_le_bytes());
+    let mut rng = 0x1234_5678_9ABC_DEF1u64 ^ u64::from(pat_set);
+    let mut next_u64 = || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng
+    };
+    for _ in 0..n_groups {
+        out.extend_from_slice(&0.002f32.to_le_bytes());
+    }
+    for _ in 0..total_features * width {
+        out.push(((next_u64() % 251) as i8).wrapping_sub(125) as u8);
+    }
+    let mut push_f32s = |n: usize, scale: f32| {
+        for _ in 0..n {
+            let u = (next_u64() & 0xFFFF) as f32 / 32768.0 - 1.0;
+            out.extend_from_slice(&(u * scale).to_le_bytes());
+        }
+    };
+    push_f32s(width, 0.2);
+    push_f32s(buckets * h1 * in_dim, 0.1);
+    push_f32s(buckets * h1, 0.05);
+    push_f32s(buckets * h2 * h1, 0.1);
+    push_f32s(buckets * h2, 0.05);
+    push_f32s(buckets * h2, 0.2);
+    push_f32s(buckets, 0.1);
+    push_f32s(buckets * in_dim, 0.05);
+    out
+}
+
+fn rot90_bb(mut x: u64) -> u64 {
+    let mut out = 0u64;
+    while x != 0 {
+        let sq = x.trailing_zeros() as usize;
+        x &= x - 1;
+        let (r, c) = (sq / 8, sq % 8);
+        out |= 1u64 << (c * 8 + (7 - r));
+    }
+    out
+}
+
+fn transpose_bb(mut x: u64) -> u64 {
+    let mut out = 0u64;
+    while x != 0 {
+        let sq = x.trailing_zeros() as usize;
+        x &= x - 1;
+        let (r, c) = (sq / 8, sq % 8);
+        out |= 1u64 << (c * 8 + r);
+    }
+    out
+}
+
+#[test]
+fn pnn2_incremental_parity_and_d4_invariance() {
+    for pat_set in [0u16, 1u16] {
+        let bytes = build_synthetic_pnn2(pat_set, 16);
+        let net = Nnue::load(&bytes).unwrap();
+        let mut st = net.new_stack(130);
+        let mut ref_st = net.new_stack(2);
+        // Incremental play/pass vs refresh parity across 8 full random games.
+        for seed in 0..8u64 {
+            let (mut me, mut opp) = position(0, seed);
+            net.refresh_ply(&mut st, 0, me, opp);
+            let mut rng = seed.wrapping_mul(6364136223846793005) | 1;
+            let mut ply = 0usize;
+            loop {
+                let legal = moves(me, opp);
+                if legal == 0 {
+                    if moves(opp, me) == 0 {
+                        break;
+                    }
+                    net.pass_ply(&mut st, ply);
+                    (me, opp) = (opp, me);
+                } else {
+                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    let mut pick = legal;
+                    for _ in 0..(rng >> 33) % u64::from(legal.count_ones()) {
+                        pick &= pick - 1;
+                    }
+                    let sq = pick.trailing_zeros();
+                    let f = flips(me, opp, sq);
+                    net.play_ply(&mut st, ply, sq, f);
+                    (me, opp) = play(me, opp, sq, f);
+                }
+                ply += 1;
+                let v_inc = net.eval_ply(&st, ply);
+                net.refresh_ply(&mut ref_st, 0, me, opp);
+                let v_ref = net.eval_ply(&ref_st, 0);
+                assert!(
+                    (v_inc - v_ref).abs() < 1e-5,
+                    "pat_set {pat_set} seed {seed} ply {ply}: inc={v_inc} vs ref={v_ref}"
+                );
+            }
+        }
+        // D4 symmetry invariance across all 8 symmetries on 25 positions.
+        for seed in 0..25u64 {
+            let (me, opp) = position((seed % 50) as u32, seed + 500);
+            net.refresh_ply(&mut ref_st, 0, me, opp);
+            let base = net.eval_ply(&ref_st, 0);
+            for tr in [false, true] {
+                let (mut a, mut b) =
+                    if tr { (transpose_bb(me), transpose_bb(opp)) } else { (me, opp) };
+                for k in 0..4 {
+                    net.refresh_ply(&mut ref_st, 0, a, b);
+                    let v = net.eval_ply(&ref_st, 0);
+                    assert!(
+                        (v - base).abs() < 1e-5,
+                        "pat_set {pat_set} seed {seed} tr={tr} rot={k}: {v} vs {base}"
+                    );
+                    a = rot90_bb(a);
+                    b = rot90_bb(b);
+                }
+            }
+        }
+    }
+}
