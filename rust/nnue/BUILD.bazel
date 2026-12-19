@@ -1,0 +1,29 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# SIMD128 vectorises the i16 accumulator updates and the 512->64 hidden layer
+# in the browser.
+WASM_SIMD = select({
+    "@platforms//cpu:wasm32": ["-Ctarget-feature=+simd128"],
+    "//conditions:default": [],
+})
+
+rust_library(
+    name = "nnue",
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "reversi_nnue",
+    rustc_flags = WASM_SIMD,
+    visibility = ["//visibility:public"],
+    deps = ["//rust/nn"],
+)
+
+rust_test(
+    name = "nnue_test",
+    srcs = ["tests/nnue_test.rs"],
+    compile_data = ["//weights:nuerev/champion.bin"],
+    deps = [
+        ":nnue",
+        "//rust/mcts",
+        "//rust/minimax",
+        "//rust/nn",
+    ],
+)

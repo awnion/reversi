@@ -7,6 +7,12 @@ use reversi_minimax::board::Board;
 use reversi_nn::AlphaZeroNet;
 use reversi_nn::net::Int8Rev;
 use reversi_nn::net::NueRev;
+use reversi_nnue::Limits as NnueLimits;
+use reversi_nnue::Nnue;
+use reversi_nnue::SearchResult as NnueResult;
+use reversi_nnue::Searcher as NnueSearcher;
+use reversi_nnue::Shared as NnueShared;
+use reversi_nnue::Tt as NnueTt;
 use wasm_bindgen::prelude::*;
 
 static CHAMPION_WEIGHTS: &[u8] = include_bytes!("../../../weights/zerorev/champion.bin");
@@ -30,13 +36,13 @@ static ZEROREV6X48_WEIGHTS: &[u8] = include_bytes!("../../../weights/zerorev6x48
 static ZEROREV6X48_META: &str = include_str!("../../../weights/zerorev6x48/champion.json");
 
 /// The embedded network called `network`: `"gladiator0"`, `"ramo0"`,
-/// `"nuerev"`, `"int8rev"`, `"zerorev6x48"`, or the champion for any other name. Returns its weights
-/// and the facts about them.
+/// `"nuerev"` (alpha-beta NNUE weights), `"int8rev"`, `"zerorev6x48"`, or the
+/// champion for any other name. Returns its weights and the facts about them.
 fn network(network: &str) -> (&'static [u8], &'static str) {
     match network {
         "nuerev" => (
-            include_bytes!("../../../weights/nuerev/champion.bin"),
-            include_str!("../../../weights/nuerev/champion.json"),
+            include_bytes!("../../../weights/nnue/champion.bin"),
+            include_str!("../../../weights/nnue/champion.json"),
         ),
         "int8rev" => (
             include_bytes!("../../../weights/int8rev/champion.bin"),
@@ -103,13 +109,15 @@ fn mask_policy(policy: &mut [f32; 64], legal: u64) {
     }
 }
 
-/// Use the same embedded evaluator in the native arena and browser.
+/// Use the same embedded MCTS evaluator in the native arena and browser.
 pub fn make_eval(name: &str) -> Box<dyn EvalFn + Sync> {
-    let (weights, _) = network(name);
     let net = match name {
-        "nuerev" => NueRev::load(weights).map(NnEval::Nue),
-        "int8rev" => Int8Rev::load(weights).map(NnEval::Int8),
-        _ => AlphaZeroNet::load(weights).map(NnEval::Residual),
+        // Keep the distilled MCTS student weights for native MCTS benchmarks.
+        "nuerev" => {
+            NueRev::load(include_bytes!("../../../weights/nuerev/champion.bin")).map(NnEval::Nue)
+        }
+        "int8rev" => Int8Rev::load(network(name).0).map(NnEval::Int8),
+        _ => AlphaZeroNet::load(network(name).0).map(NnEval::Residual),
     }
     .unwrap_or_else(|err| panic!("failed to load {name}: {err}"));
     Box::new(net)
@@ -165,6 +173,58 @@ fn run_mcts_timed(search: &SharedSearch, eval: &(dyn EvalFn + Sync), limit: Limi
     simulate_until(search, eval, limit);
 }
 
+/// Run the NNUE alpha-beta search up to `think_ms`, using Lazy SMP across all
+/// pool threads when built with `threads`.
+#[cfg(feature = "threads")]
+fn run_nnue_timed(net: &Nnue, tt: &NnueTt, me: u64, opp: u64, think_ms: f64) -> NnueResult {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::Ordering::Relaxed;
+    tt.new_search();
+    let stop = AtomicBool::new(false);
+    let start = js_sys::Date::now();
+    let sh =
+        NnueShared { net, tt, stop: &stop, clock: js_sys::Date::now, deadline: start + think_ms };
+    let limits = NnueLimits {
+        max_depth: 64,
+        soft_deadline: start + think_ms * reversi_nnue::search::SOFT_SHARE,
+        unstable_deadline: start + think_ms * reversi_nnue::search::UNSTABLE_SHARE,
+    };
+    let threads = rayon::current_num_threads();
+    let extra = AtomicU64::new(0);
+    let mut result = NnueResult::default();
+    rayon::scope(|scope| {
+        for h in 1..threads {
+            let extra = &extra;
+            scope.spawn(move |_| {
+                let r = NnueSearcher::new(sh).think(me, opp, limits, h);
+                extra.fetch_add(r.nodes, Relaxed);
+            });
+        }
+        result = NnueSearcher::new(sh).think(me, opp, limits, 0);
+        stop.store(true, Relaxed);
+    });
+    result.nodes += extra.load(Relaxed);
+    result
+}
+
+/// Single-threaded NNUE alpha-beta search up to `think_ms`.
+#[cfg(not(feature = "threads"))]
+fn run_nnue_timed(net: &Nnue, tt: &NnueTt, me: u64, opp: u64, think_ms: f64) -> NnueResult {
+    use std::sync::atomic::AtomicBool;
+    tt.new_search();
+    let stop = AtomicBool::new(false);
+    let start = js_sys::Date::now();
+    let sh =
+        NnueShared { net, tt, stop: &stop, clock: js_sys::Date::now, deadline: start + think_ms };
+    let limits = NnueLimits {
+        max_depth: 64,
+        soft_deadline: start + think_ms * reversi_nnue::search::SOFT_SHARE,
+        unstable_deadline: start + think_ms * reversi_nnue::search::UNSTABLE_SHARE,
+    };
+    NnueSearcher::new(sh).think(me, opp, limits, 0)
+}
+
 /// Start the worker threads of the search; resolves once they are running.
 #[cfg(feature = "threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;
@@ -197,10 +257,18 @@ struct Analysis {
     search: SharedSearch,
 }
 
+// One engine for each bot: boxing the large variant would only add an
+// indirection.
+#[allow(clippy::large_enum_variant)]
+enum BotEngine {
+    Mcts(Box<dyn EvalFn + Sync>),
+    Nnue { net: Nnue, tt: NnueTt },
+}
+
 #[wasm_bindgen]
 pub struct ZeroRevBot {
-    eval: Box<dyn EvalFn + Sync>,
-    /// Simulations made by the most recent search.
+    engine: BotEngine,
+    /// Simulations (or NNUE nodes) made by the most recent search.
     last_simulations: std::cell::Cell<u32>,
     last_value: std::cell::Cell<f32>,
     analysis: std::cell::RefCell<Option<Analysis>>,
@@ -210,12 +278,20 @@ pub struct ZeroRevBot {
 #[wasm_bindgen]
 impl ZeroRevBot {
     /// A bot playing with the embedded network called `network`:
-    /// `"gladiator0"`, `"ramo0"`, `"zerorev6x48"`, or the champion for any
-    /// other name.
+    /// `"nuerev"` (alpha-beta NNUE), `"int8rev"`, `"gladiator0"`, `"ramo0"`,
+    /// `"zerorev6x48"`, or the champion for any other name.
     #[wasm_bindgen(constructor)]
     pub fn new(network: &str) -> ZeroRevBot {
+        let engine = if network == "nuerev" {
+            let (weights, _) = self::network("nuerev");
+            let net = Nnue::load(weights)
+                .unwrap_or_else(|err| panic!("failed to load nuerev NNUE: {err}"));
+            BotEngine::Nnue { net, tt: NnueTt::new(64) }
+        } else {
+            BotEngine::Mcts(make_eval(network))
+        };
         ZeroRevBot {
-            eval: make_eval(network),
+            engine,
             last_simulations: std::cell::Cell::new(0),
             last_value: std::cell::Cell::new(0.0),
             analysis: std::cell::RefCell::new(None),
@@ -247,20 +323,30 @@ impl ZeroRevBot {
             return legal.trailing_zeros() as i32;
         }
 
-        // The last moves are played exactly, and at once.
-        if (!(black | white)).count_ones() <= ENDGAME_SOLVE_EMPTIES
-            && let (Some(best), _) = solve(board, is_black)
-        {
-            self.last_simulations.set(0);
-            return best.trailing_zeros() as i32;
+        match &self.engine {
+            BotEngine::Nnue { net, tt } => {
+                let (me, opp) = if is_black { (black, white) } else { (white, black) };
+                let result = run_nnue_timed(net, tt, me, opp, think_ms);
+                self.last_simulations.set(result.nodes.min(u64::from(u32::MAX)) as u32);
+                result.best.map(|sq| sq as i32).unwrap_or(-1)
+            }
+            BotEngine::Mcts(eval) => {
+                // The last moves are played exactly, and at once.
+                if (!(black | white)).count_ones() <= ENDGAME_SOLVE_EMPTIES
+                    && let (Some(best), _) = solve(board, is_black)
+                {
+                    self.last_simulations.set(0);
+                    return best.trailing_zeros() as i32;
+                }
+
+                let search = SharedSearch::new(board, is_black);
+                run_mcts_timed(&search, eval.as_ref(), Limit::new(think_ms, true));
+
+                let tree = search.into_inner();
+                self.last_simulations.set(tree.visits());
+                tree.best_move().map(|m| m.trailing_zeros() as i32).unwrap_or(-1)
+            }
         }
-
-        let search = SharedSearch::new(board, is_black);
-        run_mcts_timed(&search, self.eval.as_ref(), Limit::new(think_ms, true));
-
-        let tree = search.into_inner();
-        self.last_simulations.set(tree.visits());
-        tree.best_move().map(|m| m.trailing_zeros() as i32).unwrap_or(-1)
     }
 
     /// Simulations made by the most recent `choose_move`/`analyze_position`.
@@ -297,6 +383,27 @@ impl ZeroRevBot {
         let board = Board::new(black, white);
         let legal = board.legal_moves(is_black);
 
+        let eval = match &self.engine {
+            BotEngine::Mcts(eval) => eval,
+            BotEngine::Nnue { net, tt } => {
+                let (me, opp) = if is_black { (black, white) } else { (white, black) };
+                let result = run_nnue_timed(net, tt, me, opp, think_ms);
+                let mut policy = [0.0f32; 64];
+                if let Some(sq) = result.best {
+                    policy[sq as usize] = 1.0;
+                }
+                let value = if result.exact {
+                    result.score.signum() as f32
+                } else {
+                    (result.score as f32 / 1000.0).tanh()
+                };
+                self.last_simulations.set(result.nodes.min(u64::from(u32::MAX)) as u32);
+                self.last_value.set(value);
+                self.analysis_complete.set(result.exact);
+                return js_sys::Float32Array::from(policy.as_ref());
+            }
+        };
+
         let mut slot = self.analysis.borrow_mut();
         let analysis = match slot.take() {
             Some(a) if a.board == board && a.is_black == is_black => a,
@@ -308,7 +415,7 @@ impl ZeroRevBot {
             tree.nodes() >= ANALYSIS_MAX_NODES || tree.visits() >= ANALYSIS_MAX_SIMULATIONS
         };
         if !search.with(done) {
-            run_mcts_timed(search, self.eval.as_ref(), Limit::new(think_ms, false));
+            run_mcts_timed(search, eval.as_ref(), Limit::new(think_ms, false));
         }
         let (mut policy, visits, value, complete) = search
             .with(|tree| (tree.policy_target(), tree.visits(), tree.root_value(), done(tree)));

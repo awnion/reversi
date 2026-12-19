@@ -9,6 +9,8 @@ rust_shared_library(
     compile_data = [
         "//weights:nuerev/champion.bin",
         "//weights:nuerev/champion.json",
+        "//weights:nnue/champion.bin",
+        "//weights:nnue/champion.json",
         "//weights:int8rev/champion.bin",
         "//weights:int8rev/champion.json",
         "//weights:zerorev/champion.bin",
@@ -26,6 +28,7 @@ rust_shared_library(
         "//rust/mcts",
         "//rust/minimax",
         "//rust/nn",
+        "//rust/nnue",
         "@crates//:js-sys",
         "@crates//:wasm-bindgen",
     ],

@@ -24,6 +24,7 @@ crate.from_cargo(
         "//rust/mcts:Cargo.toml",
         "//rust/minimax:Cargo.toml",
         "//rust/nn:Cargo.toml",
+        "//rust/nnue:Cargo.toml",
         "//rust/zerorev:Cargo.toml",
     ],
 )

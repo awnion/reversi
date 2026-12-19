@@ -298,6 +298,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "reversi_nnue"
+version = "0.1.0"
+dependencies = [
+ "reversi_mcts",
+ "reversi_minimax",
+ "reversi_nn",
+]
+
+[[package]]
 name = "reversi_zerorev"
 version = "0.1.0"
 dependencies = [
@@ -306,6 +315,7 @@ dependencies = [
  "reversi_mcts",
  "reversi_minimax",
  "reversi_nn",
+ "reversi_nnue",
  "wasm-bindgen",
  "wasm-bindgen-rayon",
 ]
