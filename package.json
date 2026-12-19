@@ -10,6 +10,8 @@
     "dev": "bun run build:wasm && bun --filter @reversi/web dev",
     "build": "bun run build:wasm && bun --filter @reversi/web build",
     "build:wasm": "tools/build_wasm.sh",
+    "deploy": "bun run build && bunx wrangler pages deploy apps/web/dist --project-name lirev --branch main",
+    "deploy:preview": "bun run build && bunx wrangler pages deploy apps/web/dist --project-name lirev",
     "test": "bun run test:unit",
     "test:all": "bun run test:unit && bun run test:e2e",
     "test:unit": "bun run build:wasm && bun test",
