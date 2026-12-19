@@ -2,21 +2,16 @@
 pattern feature transformer (11 pattern groups, 61 389 canonical states) +
 dual-perspective SCReLU accumulators + 8 game-phase MLP heads + policy head.
 
-Train on the saved 8M ZeroRev 6×48 replay buffer (with 15% standard starts and
-disc margins) and/or the 8M duel-HouPeA teacher dataset, and export to the
-compact quantized ``PNN1`` binary read by ``rust/nnue``.
-
-Usage:
-    uv run python -m train.pattern_nnue train \\
-        --replay ../weights/zerorev6x48/replay_buffer.npz \\
-        --duel ../experiments/duel-HouPeA \\
-        --out ../weights/pnnue/champion.bin \\
-        --width 48 --h1 64 --h2 32 --steps 60000
+Supports supervised training on ZeroRev 6×48 replay / duel datasets as well as
+fine-tuning or training from scratch on alpha-beta self-play ``.bin`` shards
+and GPU MCTS ``.npz`` shards, exporting to the compact quantized ``PNN1``
+binary read by ``rust/nnue``.
 """
 
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import math
 import struct
@@ -31,6 +26,11 @@ from torch import nn
 MAGIC = b"PNN1"
 VERSION = 1
 N_BUCKETS = 8
+QA = 512.0
+
+AB_RECORD = np.dtype(
+    [("me", "<u8"), ("opp", "<u8"), ("score", "<i2"), ("result", "i1"), ("move", "u1")]
+)
 
 # ── Shared pattern specification (must match rust/nnue/src/pattern.rs) ────────
 # (name, base squares (row, col), symmetry mode, mirror permutation or None)
@@ -90,15 +90,7 @@ def _apply_rot(sq_list: list[tuple[int, int]], k: int) -> list[tuple[int, int]]:
 
 
 def build_pattern_tables():
-    """Return canonicalization tables and the 46 pattern instances.
-
-    - ``inst_squares``: ``(46, 10)`` int64 square indices (64 = padding).
-    - ``inst_group``: ``(46,)`` int64 group index ``0..10``.
-    - ``canon_table``: ``(11, 59049)`` int64 global feature index for each
-      ``(group, raw_base3)``.
-    - ``group_offsets``: list of ``(offset, count)`` per group.
-    - ``total_features``: int (61 389).
-    """
+    """Return canonicalization tables and the 46 pattern instances."""
     inst_squares = []
     inst_group = []
     canon_table = np.zeros((len(PATTERN_SPECS), MAX_RAW_STATES), dtype=np.int64)
@@ -113,7 +105,6 @@ def build_pattern_tables():
             group_offsets.append((offset, n_raw))
             offset += n_raw
         else:
-            # Vectorized mirror base-3 index for all 3^length states.
             idx = np.arange(n_raw, dtype=np.int64)
             digits = np.empty((length, n_raw), dtype=np.int64)
             rem = idx.copy()
@@ -131,7 +122,6 @@ def build_pattern_tables():
             group_offsets.append((offset, len(uniq)))
             offset += len(uniq)
 
-        # Generate pattern instances for this group.
         if mode == "rot4":
             orientations = [_apply_rot(base, k) for k in range(4)]
         elif mode == "rot2":
@@ -184,7 +174,6 @@ class PatternNnue(nn.Module):
         nn.init.normal_(self.emb.weight, std=0.05)
         self.emb_bias = nn.Parameter(torch.zeros(width))
 
-        # Per-bucket MLP weights stored as stacked tensors for batched indexing.
         in_dim = 2 * width
         self.fc1_w = nn.Parameter(torch.empty(buckets, h1, in_dim))
         self.fc1_b = nn.Parameter(torch.zeros(buckets, h1))
@@ -223,27 +212,35 @@ class PatternNnue(nn.Module):
         w = self.emb.weight
         if not fake_quant:
             return w
-        # Straight-through per-group symmetric int8 quantization so export is exact.
+        # Straight-through per-group int8 quantization + Rust's i16 (1/512) rounding.
         chunks = []
         for off, cnt in self.group_offsets:
             g = w[off : off + cnt]
             scale = g.detach().abs().amax().clamp_min(1e-6) / 127.0
             q = (g / scale).round().clamp(-127, 127) * scale
+            q = (q * QA).round() / QA
             chunks.append(g + (q - g).detach())
         return torch.cat(chunks, dim=0)
+
+    def _quant_emb_bias(self, fake_quant: bool) -> torch.Tensor:
+        b = self.emb_bias
+        if not fake_quant:
+            return b
+        q = (b * QA).round() / QA
+        return b + (q - b).detach()
 
     def forward(self, me: torch.Tensor, opp: torch.Tensor, fake_quant: bool = False):
         """Returns ``(policy_logits (B, 64), value_raw (B,), margin (B,))``."""
         idx_me, idx_opp = self.extract_patterns(me, opp)
         w = self._quant_emb_weight(fake_quant)
-        acc_me = F.embedding_bag(idx_me, w, mode="sum") + self.emb_bias
-        acc_opp = F.embedding_bag(idx_opp, w, mode="sum") + self.emb_bias
+        b_emb = self._quant_emb_bias(fake_quant)
+        acc_me = F.embedding_bag(idx_me, w, mode="sum") + b_emb
+        acc_opp = F.embedding_bag(idx_opp, w, mode="sum") + b_emb
         x = torch.cat((acc_me, acc_opp), dim=1).clamp(0.0, 1.0).square()  # (B, 2W)
 
         discs = ((me > 0.5).long() + (opp > 0.5).long()).sum(dim=1)
         bucket = ((discs - 4) // 8).clamp(0, self.buckets - 1)
 
-        # Batched per-bucket linear layers via bmm.
         h1 = (
             torch.bmm(self.fc1_w[bucket], x.unsqueeze(2)).squeeze(2)
             + self.fc1_b[bucket]
@@ -314,11 +311,177 @@ def _unpack_u64(bits: torch.Tensor, shifts: torch.Tensor) -> torch.Tensor:
     return ((bits.unsqueeze(1) >> shifts) & 1).float()
 
 
+def _flip_h_u64(x: np.ndarray) -> np.ndarray:
+    x = ((x >> np.uint64(1)) & np.uint64(0x5555555555555555)) | (
+        (x & np.uint64(0x5555555555555555)) << np.uint64(1)
+    )
+    x = ((x >> np.uint64(2)) & np.uint64(0x3333333333333333)) | (
+        (x & np.uint64(0x3333333333333333)) << np.uint64(2)
+    )
+    return ((x >> np.uint64(4)) & np.uint64(0x0F0F0F0F0F0F0F0F)) | (
+        (x & np.uint64(0x0F0F0F0F0F0F0F0F)) << np.uint64(4)
+    )
+
+
+def _transpose_u64(x: np.ndarray) -> np.ndarray:
+    t = (x ^ (x >> np.uint64(7))) & np.uint64(0x00AA00AA00AA00AA)
+    x = x ^ t ^ (t << np.uint64(7))
+    t = (x ^ (x >> np.uint64(14))) & np.uint64(0x0000CCCC0000CCCC)
+    x = x ^ t ^ (t << np.uint64(14))
+    t = (x ^ (x >> np.uint64(28))) & np.uint64(0x00000000F0F0F0F0)
+    return x ^ t ^ (t << np.uint64(28))
+
+
 def _split_key(me_u64: np.ndarray, opp_u64: np.ndarray) -> np.ndarray:
-    """Fast D4-invariant hash for validation split (matches duel_data)."""
-    a = me_u64
-    b = opp_u64
-    return (a * np.uint64(0x9E3779B97F4A7C15)) ^ (b * np.uint64(0xD1342543DE82EF95))
+    """True D4-invariant hash for train/val splits (no rotated/mirrored leaks)."""
+    k1 = np.uint64(0x9E3779B97F4A7C15)
+    k2 = np.uint64(0xD1342543DE82EF95)
+    out = np.full(len(me_u64), np.uint64(0xFFFFFFFFFFFFFFFF), dtype=np.uint64)
+    for a0, b0 in (
+        (me_u64, opp_u64),
+        (_transpose_u64(me_u64), _transpose_u64(opp_u64)),
+    ):
+        for a1, b1 in ((a0, b0), (a0.byteswap(), b0.byteswap())):
+            for a2, b2 in ((a1, b1), (_flip_h_u64(a1), _flip_h_u64(b1))):
+                h = (a2 * k1) ^ (b2 * k2)
+                h ^= h >> np.uint64(33)
+                out = np.minimum(out, h)
+    return out
+
+
+def _expand_paths(specs: list[str]) -> list[Path]:
+    paths: list[Path] = []
+    for s in specs:
+        p = Path(s)
+        if p.is_dir():
+            paths.extend(sorted(p.glob("*.bin")))
+            paths.extend(sorted(p.glob("*.npz")))
+        elif any(ch in s for ch in "*?["):
+            paths.extend(Path(m) for m in sorted(glob.glob(s)))
+        elif p.exists():
+            paths.append(p)
+    return paths
+
+
+def _load_ab_shards(
+    specs: list[str], lam: float, val_keys: set[int] | None
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """Load alpha-beta self-play ``.bin`` shards into train and 1% D4-invariant val."""
+    files = [p for p in _expand_paths(specs) if p.suffix == ".bin"]
+    if not files:
+        raise SystemExit(f"no .bin files matched {specs}")
+    chunks = [np.fromfile(p, dtype=AB_RECORD) for p in files]
+    data = np.concatenate(chunks)
+    me = np.ascontiguousarray(data["me"])
+    opp = np.ascontiguousarray(data["opp"])
+    score = data["score"].astype(np.float32)
+    result = data["result"]
+
+    is_exact = np.abs(score) >= 10000.0
+    outcome_valid = result != -128
+    res_f = result.astype(np.float32)
+    score_tanh = np.tanh(score / 1000.0)
+    res_sign = np.sign(res_f)
+
+    # Exact solved positions use their exact win/loss directly; midgame
+    # positions blend search score and uncorrupted game result (or pure search
+    # score when a later exploratory random move invalidated the outcome).
+    target = np.where(
+        is_exact,
+        np.sign(score),
+        np.where(outcome_valid, lam * score_tanh + (1.0 - lam) * res_sign, score_tanh),
+    ).astype(np.float16)
+
+    exact_diff = np.sign(score) * np.maximum(np.abs(score) - 10000.0, 0.0) / 100.0
+    mar_diff = np.where(is_exact, exact_diff, res_f)
+    has_mar = (is_exact | outcome_valid).astype(np.uint8)
+    margin = np.where(has_mar > 0, np.tanh(mar_diff / 16.0), 0.0).astype(np.float16)
+
+    keys = _split_key(me, opp)
+    if val_keys:
+        not_duel_val = ~np.isin(keys, list(val_keys))
+        me, opp, target, margin, has_mar, keys = (
+            me[not_duel_val],
+            opp[not_duel_val],
+            target[not_duel_val],
+            margin[not_duel_val],
+            has_mar[not_duel_val],
+            keys[not_duel_val],
+        )
+
+    is_val = (keys % np.uint64(100)) == np.uint64(0)
+    # Cap AB validation set at 65 536 positions so periodic eval stays fast.
+    val_idx = np.flatnonzero(is_val)
+    if len(val_idx) > 65536:
+        val_idx = val_idx[:65536]
+    tr_mask = ~is_val
+    tr = dict(
+        me=me[tr_mask],
+        opp=opp[tr_mask],
+        val=target[tr_mask],
+        mar=margin[tr_mask],
+        hm=has_mar[tr_mask],
+    )
+    va = dict(
+        me=me[val_idx],
+        opp=opp[val_idx],
+        val=target[val_idx].astype(np.float32),
+    )
+    print(
+        f"loaded {len(files)} AB shards: train={len(tr['me']):,}, "
+        f"ab_val={len(va['me']):,}, exact={is_exact.mean() * 100:.1f}%, "
+        f"outcome_valid={outcome_valid.mean() * 100:.1f}%",
+        flush=True,
+    )
+    return tr, va
+
+
+def _load_sp_npz_shards(
+    specs: list[str], val_keys: set[int] | None, max_positions: int = 0
+) -> dict[str, np.ndarray]:
+    """Load GPU ZeroRev 6×48 ``reversi-selfplay`` ``.npz`` shards."""
+    files = [p for p in _expand_paths(specs) if p.suffix == ".npz"]
+    if not files:
+        raise SystemExit(f"no .npz files matched {specs}")
+    me_l, opp_l, val_l, mar_l, hm_l = [], [], [], [], []
+    total = 0
+    for p in files:
+        with np.load(p) as z:
+            planes = z["planes"]
+            outcomes = z["outcomes"].astype(np.float32)
+            sv = (
+                z["search_values"].astype(np.float32)
+                if "search_values" in z.files
+                else outcomes
+            )
+            margins = z["margins"].astype(np.float32)
+            me_b = _pack_u64(planes[:, 0])
+            opp_b = _pack_u64(planes[:, 1])
+            val_b = (0.5 * sv + 0.5 * outcomes).astype(np.float16)
+            valid_m = ~np.isnan(margins)
+            mar_b = np.where(valid_m, np.tanh(margins * 4.0), 0.0).astype(np.float16)
+            hm_b = valid_m.astype(np.uint8)
+        me_l.append(me_b)
+        opp_l.append(opp_b)
+        val_l.append(val_b)
+        mar_l.append(mar_b)
+        hm_l.append(hm_b)
+        total += len(me_b)
+        if max_positions and total >= max_positions:
+            break
+    me = np.concatenate(me_l)
+    opp = np.concatenate(opp_l)
+    val = np.concatenate(val_l)
+    mar = np.concatenate(mar_l)
+    hm = np.concatenate(hm_l)
+    if val_keys:
+        keep = ~np.isin(_split_key(me, opp), list(val_keys))
+        me, opp, val, mar, hm = me[keep], opp[keep], val[keep], mar[keep], hm[keep]
+    print(
+        f"loaded {len(me_l)} GPU MCTS shards: train={len(me):,}",
+        flush=True,
+    )
+    return dict(me=me, opp=opp, val=val, mar=mar, hm=hm)
 
 
 def train_supervised(args):
@@ -327,44 +490,32 @@ def train_supervised(args):
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    # Load packed bitboards + targets into GPU/CPU RAM compactly.
-    me_list, opp_list, legal_list, pol_list, val_list, mar_list, has_mar_list = (
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-    )
-    val_me = val_opp = val_legal = val_pol = val_v = None
+    # Teacher / MCTS dataset pool (used directly in supervised mode or mixed at
+    # `--teacher-frac` when training on alpha-beta self-play data).
+    t_me_l, t_opp_l, t_val_l, t_mar_l, t_hm_l = [], [], [], [], []
+    val_me = val_opp = val_v = None
+    val_keys: set[int] | None = None
 
     if args.duel:
         d = Path(args.duel)
         print(f"loading duel dataset from {d}...", flush=True)
         x = np.load(d / "x.npy", mmap_mode="r")
-        p = np.load(d / "p.npy", mmap_mode="r")
         v = np.load(d / "v.npy", mmap_mode="r")
         t = np.load(d / "teacher.npy", mmap_mode="r")
         tr_idx = np.load(d / "train.npy")
         va_idx = np.load(d / "val.npy")
 
-        # Held-out validation set (exact duel-HouPeA validation split!).
         vx = np.asarray(x[va_idx])
-        val_me = torch.from_numpy(_pack_u64(vx[:, 0]).view(np.int64)).to(device)
-        val_opp = torch.from_numpy(_pack_u64(vx[:, 1]).view(np.int64)).to(device)
-        val_legal = torch.from_numpy(_pack_u64(vx[:, 2]).view(np.int64)).to(device)
-        vp = np.asarray(p[va_idx], dtype=np.float32)
-        vp /= np.maximum(vp.sum(1, keepdims=True), 1e-7)
-        val_pol = torch.from_numpy(vp).to(device)
+        vme_u64 = _pack_u64(vx[:, 0])
+        vopp_u64 = _pack_u64(vx[:, 1])
+        val_keys = set(_split_key(vme_u64, vopp_u64).tolist())
+        val_me = torch.from_numpy(vme_u64.view(np.int64)).to(device)
+        val_opp = torch.from_numpy(vopp_u64.view(np.int64)).to(device)
         val_v = torch.from_numpy(np.asarray(v[va_idx], dtype=np.float32)).to(device)
 
-        # Pack train split in chunks to keep RAM low.
         n = len(tr_idx)
         me_b = np.empty(n, dtype=np.uint64)
         opp_b = np.empty(n, dtype=np.uint64)
-        leg_b = np.empty(n, dtype=np.uint64)
-        pol_b = np.empty((n, 64), dtype=np.float16)
         val_b = np.empty(n, dtype=np.float16)
         for s in range(0, n, 262144):
             e = min(s + 262144, n)
@@ -372,96 +523,107 @@ def train_supervised(args):
             xb = np.asarray(x[idx])
             me_b[s:e] = _pack_u64(xb[:, 0])
             opp_b[s:e] = _pack_u64(xb[:, 1])
-            leg_b[s:e] = _pack_u64(xb[:, 2])
-            pb = np.asarray(p[idx], dtype=np.float32)
-            pb /= np.maximum(pb.sum(1, keepdims=True), 1e-7)
             tb = np.asarray(t[idx], dtype=np.float32)
-            pol_b[s:e] = (0.5 * (pb + tb[:, :64])).astype(np.float16)
             val_b[s:e] = (
                 0.5 * (np.asarray(v[idx], dtype=np.float32) + tb[:, 64])
             ).astype(np.float16)
-        me_list.append(me_b)
-        opp_list.append(opp_b)
-        legal_list.append(leg_b)
-        pol_list.append(pol_b)
-        val_list.append(val_b)
-        mar_list.append(np.zeros(n, dtype=np.float16))
-        has_mar_list.append(np.zeros(n, dtype=np.uint8))
-        print(f"loaded duel train={n}, val={len(va_idx)}", flush=True)
+        t_me_l.append(me_b)
+        t_opp_l.append(opp_b)
+        t_val_l.append(val_b)
+        t_mar_l.append(np.zeros(n, dtype=np.float16))
+        t_hm_l.append(np.zeros(n, dtype=np.uint8))
+        print(f"loaded duel train={n:,}, val={len(va_idx):,}", flush=True)
 
     if args.replay:
         rp = Path(args.replay)
         print(f"loading replay buffer from {rp}...", flush=True)
         with np.load(rp) as z:
             planes = z["planes"]
-            policies = z["policies"]
-            outcomes = z["outcomes"]
-            margins = z["margins"]
+            outcomes = z["outcomes"].astype(np.float32)
+            margins = z["margins"].astype(np.float32)
             n = len(outcomes)
             me_b = np.empty(n, dtype=np.uint64)
             opp_b = np.empty(n, dtype=np.uint64)
-            leg_b = np.empty(n, dtype=np.uint64)
-            pol_b = np.empty((n, 64), dtype=np.float16)
             for s in range(0, n, 262144):
                 e = min(s + 262144, n)
                 xb = planes[s:e]
                 me_b[s:e] = _pack_u64(xb[:, 0])
                 opp_b[s:e] = _pack_u64(xb[:, 1])
-                leg_b[s:e] = _pack_u64(xb[:, 2])
-                pb = policies[s:e]
-                pb_sum = np.maximum(pb.sum(1, keepdims=True), 1e-7)
-                pol_b[s:e] = (pb / pb_sum).astype(np.float16)
             val_b = outcomes.astype(np.float16)
-            mar_b = margins.astype(np.float16)
-        # Filter out exact positions matching duel val if duel val is present.
-        if val_me is not None:
-            val_keys = set(
-                _split_key(
-                    val_me.cpu().numpy().view(np.uint64),
-                    val_opp.cpu().numpy().view(np.uint64),
-                ).tolist()
-            )
-            r_keys = _split_key(me_b, opp_b)
-            keep = ~np.isin(r_keys, list(val_keys))
-            me_b, opp_b, leg_b, pol_b, val_b, mar_b = (
+            valid_m = ~np.isnan(margins)
+            mar_b = np.where(valid_m, np.tanh(margins * 4.0), 0.0).astype(np.float16)
+            hm_b = valid_m.astype(np.uint8)
+        if val_keys:
+            keep = ~np.isin(_split_key(me_b, opp_b), list(val_keys))
+            me_b, opp_b, val_b, mar_b, hm_b = (
                 me_b[keep],
                 opp_b[keep],
-                leg_b[keep],
-                pol_b[keep],
                 val_b[keep],
                 mar_b[keep],
+                hm_b[keep],
             )
-        me_list.append(me_b)
-        opp_list.append(opp_b)
-        legal_list.append(leg_b)
-        pol_list.append(pol_b)
-        val_list.append(val_b)
-        mar_list.append(mar_b)
-        has_mar_list.append(np.ones(len(me_b), dtype=np.uint8))
-        print(f"loaded replay train={len(me_b)}", flush=True)
+        t_me_l.append(me_b)
+        t_opp_l.append(opp_b)
+        t_val_l.append(val_b)
+        t_mar_l.append(mar_b)
+        t_hm_l.append(hm_b)
+        print(f"loaded replay train={len(me_b):,}", flush=True)
 
-    # Concatenate and move the compact tensors to the GPU (16M positions ≈
-    # 2.4 GB).
-    me_t = torch.from_numpy(np.concatenate(me_list).view(np.int64)).to(device)
-    opp_t = torch.from_numpy(np.concatenate(opp_list).view(np.int64)).to(device)
-    leg_t = torch.from_numpy(np.concatenate(legal_list).view(np.int64)).to(device)
-    pol_t = torch.from_numpy(np.concatenate(pol_list)).to(device)
-    val_t = torch.from_numpy(np.concatenate(val_list)).to(device)
-    mar_t = torch.from_numpy(np.concatenate(mar_list)).to(device)
-    hm_t = torch.from_numpy(np.concatenate(has_mar_list)).to(device)
-    total_n = len(me_t)
-    print(f"total train positions on {device}: {total_n:,}", flush=True)
+    if args.sp_shards:
+        sp = _load_sp_npz_shards(args.sp_shards, val_keys, args.max_sp_positions)
+        t_me_l.append(sp["me"])
+        t_opp_l.append(sp["opp"])
+        t_val_l.append(sp["val"])
+        t_mar_l.append(sp["mar"])
+        t_hm_l.append(sp["hm"])
+
+    ab_pool = None
+    ab_val = None
+    if args.ab_data:
+        ab_tr, ab_va = _load_ab_shards(args.ab_data, args.lam, val_keys)
+        ab_pool = {
+            "me": torch.from_numpy(ab_tr["me"].view(np.int64)).to(device),
+            "opp": torch.from_numpy(ab_tr["opp"].view(np.int64)).to(device),
+            "val": torch.from_numpy(ab_tr["val"]).to(device),
+            "mar": torch.from_numpy(ab_tr["mar"]).to(device),
+            "hm": torch.from_numpy(ab_tr["hm"]).to(device),
+        }
+        ab_val = {
+            "me": torch.from_numpy(ab_va["me"].view(np.int64)).to(device),
+            "opp": torch.from_numpy(ab_va["opp"].view(np.int64)).to(device),
+            "val": torch.from_numpy(ab_va["val"]).to(device),
+        }
+
+    teacher_pool = None
+    if t_me_l:
+        teacher_pool = {
+            "me": torch.from_numpy(np.concatenate(t_me_l).view(np.int64)).to(device),
+            "opp": torch.from_numpy(np.concatenate(t_opp_l).view(np.int64)).to(device),
+            "val": torch.from_numpy(np.concatenate(t_val_l)).to(device),
+            "mar": torch.from_numpy(np.concatenate(t_mar_l)).to(device),
+            "hm": torch.from_numpy(np.concatenate(t_hm_l)).to(device),
+        }
+        print(f"teacher/MCTS pool on {device}: {len(teacher_pool['me']):,}", flush=True)
+
+    if ab_pool is None and teacher_pool is None:
+        raise SystemExit(
+            "need at least one of --ab-data, --duel, --replay, --sp-shards"
+        )
 
     model = PatternNnue(args.width, args.h1, args.h2, N_BUCKETS).to(device)
+    if args.init:
+        ckpt = torch.load(args.init, map_location=device, weights_only=True)
+        sd = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
+        model.load_state_dict(sd)
+        print(f"initialized weights from {args.init}", flush=True)
     n_params = sum(p.numel() for p in model.parameters())
     print(
         f"PatternNnue(width={args.width}, h1={args.h1}, h2={args.h2}, "
-        f"buckets={N_BUCKETS}) params={n_params:,}",
+        f"buckets={N_BUCKETS}) params={n_params:,} loss={args.loss} lam={args.lam} "
+        f"teacher_frac={args.teacher_frac}",
         flush=True,
     )
 
-    # Higher LR for sparse embeddings, stronger weight decay to curb
-    # rare-pattern overfit.
     opt = torch.optim.AdamW(
         [
             {
@@ -483,39 +645,60 @@ def train_supervised(args):
     syms = [g.rot90(k).flatten() for g in (grid, grid.T) for k in range(4)]
     rng = torch.Generator(device=device).manual_seed(args.seed + 1)
 
-    def evaluate(fake_quant: bool = False):
-        if val_me is None:
-            return {}
-        model.eval()
-        kls, mses, tops = [], [], []
+    def eval_split(me_s, opp_s, v_s, fake_quant: bool) -> float:
+        mses = []
         with torch.no_grad():
-            for s in range(0, len(val_me), 4096):
-                e = min(s + 4096, len(val_me))
-                me = _unpack_u64(val_me[s:e], shifts)
-                opp = _unpack_u64(val_opp[s:e], shifts)
-                leg = _unpack_u64(val_legal[s:e], shifts)
-                pol = val_pol[s:e]
-                v = val_v[s:e]
-                logits, vraw, _ = model(me, opp, fake_quant=fake_quant)
-                logp = logits.float().masked_fill(leg < 0.5, -1e9).log_softmax(1)
-                vhat = torch.tanh(vraw.float())
-                kls.append(F.kl_div(logp, pol, reduction="batchmean"))
-                mses.append(F.mse_loss(vhat, v))
-                tops.append((logp.argmax(1) == pol.argmax(1)).float().mean())
-        kl = torch.stack(kls).mean().item()
-        mse = torch.stack(mses).mean().item()
-        top1 = torch.stack(tops).mean().item()
+            for s in range(0, len(me_s), 4096):
+                e = min(s + 4096, len(me_s))
+                me = _unpack_u64(me_s[s:e], shifts)
+                opp = _unpack_u64(opp_s[s:e], shifts)
+                _, vraw, _ = model(me, opp, fake_quant=fake_quant)
+                mses.append(F.mse_loss(torch.tanh(vraw.float()), v_s[s:e]))
+        return torch.stack(mses).mean().item()
+
+    def evaluate(fake_quant: bool = True):
+        model.eval()
+        out_m = {}
+        if val_me is not None:
+            out_m["duel_mse"] = round(eval_split(val_me, val_opp, val_v, fake_quant), 5)
+        if ab_val is not None:
+            out_m["ab_mse"] = round(
+                eval_split(ab_val["me"], ab_val["opp"], ab_val["val"], fake_quant), 5
+            )
         model.train()
-        return dict(
-            kl=round(kl, 5),
-            mse=round(mse, 5),
-            top1=round(top1, 4),
-            score=round(kl + mse, 5),
-        )
+        return out_m
+
+    def sample_batch(perm: torch.Tensor):
+        if ab_pool is not None and teacher_pool is not None and args.teacher_frac > 0:
+            n_t = int(round(args.batch * args.teacher_frac))
+            n_a = args.batch - n_t
+            ia = torch.randint(len(ab_pool["me"]), (n_a,), generator=rng, device=device)
+            it = torch.randint(
+                len(teacher_pool["me"]), (n_t,), generator=rng, device=device
+            )
+            me_b = torch.cat((ab_pool["me"][ia], teacher_pool["me"][it]))
+            opp_b = torch.cat((ab_pool["opp"][ia], teacher_pool["opp"][it]))
+            v = torch.cat((ab_pool["val"][ia], teacher_pool["val"][it])).float()
+            mar = torch.cat((ab_pool["mar"][ia], teacher_pool["mar"][it])).float()
+            hm = torch.cat((ab_pool["hm"][ia], teacher_pool["hm"][it])) > 0
+        else:
+            pool = ab_pool if ab_pool is not None else teacher_pool
+            assert pool is not None
+            idx = torch.randint(
+                len(pool["me"]), (args.batch,), generator=rng, device=device
+            )
+            me_b = pool["me"][idx]
+            opp_b = pool["opp"][idx]
+            v = pool["val"][idx].float()
+            mar = pool["mar"][idx].float()
+            hm = pool["hm"][idx] > 0
+        me = _unpack_u64(me_b, shifts)[:, perm]
+        opp = _unpack_u64(opp_b, shifts)[:, perm]
+        return me, opp, v, mar, hm
 
     start = time.monotonic()
     best = math.inf
-    qat_start = int(args.steps * 0.75)
+    qat_start = int(args.steps * args.qat_frac)
 
     for step in range(args.steps + 1):
         fake_quant = step >= qat_start
@@ -525,38 +708,32 @@ def train_supervised(args):
             opt.param_groups[0]["lr"] = args.lr * 2.0 * lr_mult
             opt.param_groups[1]["lr"] = args.lr * lr_mult
 
-            idx = torch.randint(total_n, (args.batch,), generator=rng, device=device)
-            perm = syms[step % 8]
-            me = _unpack_u64(me_t[idx], shifts)[:, perm]
-            opp = _unpack_u64(opp_t[idx], shifts)[:, perm]
-            leg = _unpack_u64(leg_t[idx], shifts)[:, perm]
-            pol = pol_t[idx].float()[:, perm]
-            v = val_t[idx].float()
-            mar = mar_t[idx].float()
-            hm = hm_t[idx] > 0
-
+            me, opp, v, mar, hm = sample_batch(syms[step % 8])
             with torch.autocast(
                 device, dtype=torch.bfloat16, enabled=(device == "cuda")
             ):
-                logits, vraw, mhat = model(me, opp, fake_quant=fake_quant)
-            logp = logits.float().masked_fill(leg < 0.5, -1e9).log_softmax(1)
-            vhat = torch.tanh(vraw.float())
-            pol_loss = -(pol * logp).sum(1).mean()
-            val_loss = F.mse_loss(vhat, v)
-            if hm.any():
+                _, vraw, mhat = model(me, opp, fake_quant=fake_quant)
+            vf = vraw.float()
+            if args.loss == "bce":
+                # tanh(x) = 2*sigmoid(2x) - 1; BCE avoids vanishing gradients.
+                val_loss = F.binary_cross_entropy_with_logits(
+                    2.0 * vf, (0.5 * (v + 1.0)).clamp(0.0, 1.0)
+                )
+            else:
+                val_loss = F.mse_loss(torch.tanh(vf), v)
+            if hm.any() and args.margin_weight > 0:
                 mar_loss = F.mse_loss(torch.tanh(mhat.float()[hm]), mar[hm])
             else:
                 mar_loss = torch.zeros((), device=device)
-            # Pure value + auxiliary disc-margin loss (D4-invariant trunk should
-            # not fight an oriented 64-square policy head).
-            loss = 2.0 * val_loss + args.policy_weight * pol_loss + 0.5 * mar_loss
+            loss = 2.0 * val_loss + args.margin_weight * mar_loss
 
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
 
         if step in (0, 500, 1000) or step % 2000 == 0 or step == args.steps:
-            ev = evaluate(fake_quant=fake_quant)
+            # Always evaluate quantized so selection matches Rust export.
+            ev = evaluate(fake_quant=True)
             row = dict(
                 step=step,
                 seconds=round(time.monotonic() - start, 1),
@@ -564,12 +741,9 @@ def train_supervised(args):
                 **ev,
             )
             print(json.dumps(row), flush=True)
-            score = (
-                ev.get("mse", math.inf)
-                if args.policy_weight == 0.0
-                else ev.get("score", math.inf)
-            )
-            if score < best:
+            metric_key = "ab_mse" if "ab_mse" in ev else "duel_mse"
+            score = ev.get(metric_key, math.inf)
+            if score < best and (step > 0 or not args.init):
                 best = score
                 info = export_pnn1(model, out)
                 torch.save(
@@ -587,7 +761,7 @@ def train_supervised(args):
                     date=time.strftime("%Y-%m-%d", time.gmtime()),
                     time=time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
                     step=step,
-                    loss=ev.get("mse", 0.0),
+                    loss=ev.get("duel_mse", ev.get("ab_mse", 0.0)),
                     validation=ev,
                     architecture=(
                         f"PatternNnue(46 pats, 61389 states, W={args.width}, "
@@ -608,15 +782,31 @@ def main():
     tr = sub.add_parser("train")
     tr.add_argument("--replay", type=Path, help="ZeroRev replay_buffer.npz")
     tr.add_argument("--duel", type=Path, help="duel-HouPeA directory")
+    tr.add_argument(
+        "--ab-data",
+        nargs="+",
+        help="alpha-beta self-play .bin files, globs, or directories",
+    )
+    tr.add_argument(
+        "--sp-shards",
+        nargs="+",
+        help="GPU ZeroRev 6x48 replay_spool .npz files, globs, or directories",
+    )
+    tr.add_argument("--max-sp-positions", type=int, default=0)
+    tr.add_argument("--init", type=Path, help="initial .pt checkpoint for fine-tuning")
     tr.add_argument("--out", type=Path, required=True)
     tr.add_argument("--width", type=int, default=48)
     tr.add_argument("--h1", type=int, default=64)
     tr.add_argument("--h2", type=int, default=32)
-    tr.add_argument("--steps", type=int, default=50000)
+    tr.add_argument("--steps", type=int, default=30000)
     tr.add_argument("--batch", type=int, default=4096)
     tr.add_argument("--lr", type=float, default=1.5e-3)
     tr.add_argument("--emb-wd", type=float, default=5e-4)
-    tr.add_argument("--policy-weight", type=float, default=0.0)
+    tr.add_argument("--lam", type=float, default=0.65)
+    tr.add_argument("--teacher-frac", type=float, default=0.15)
+    tr.add_argument("--margin-weight", type=float, default=0.25)
+    tr.add_argument("--qat-frac", type=float, default=0.65)
+    tr.add_argument("--loss", choices=("mse", "bce"), default="mse")
     tr.add_argument("--seed", type=int, default=42)
     a = p.parse_args()
     if a.cmd == "train":

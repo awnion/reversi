@@ -5,17 +5,22 @@
 //! ```text
 //! selfplay --weights net.bin --out data.bin [--games 10000] [--depth 6]
 //!          [--threads 8] [--seed 0] [--random-plies 6..14]
+//!          [--standard-frac 0.0] [--midgame-rand 0.0]
 //!          [--solve-empties 14] [--keep-solved 0.25]
 //! ```
 //!
 //! Records are 20 bytes, little-endian (numpy dtype in
 //! `python/train/nnue.py`): `me: u64, opp: u64` (side to move first),
 //! `score: i16` (search score, see `search::final_score`), `result: i8`
-//! (final disc difference for the side to move), `move: u8` (best move,
+//! (final disc difference for the side to move, or `-128` if a later random
+//! exploratory move invalidated the game outcome), `move: u8` (best move,
 //! 64 if none). The first `--random-plies` moves of a game are uniformly
-//! random and not recorded; from `--solve-empties` empty squares on the game
-//! is played exactly, and only a `--keep-solved` share of those positions is
-//! written (they would otherwise fill the data with endgames).
+//! random and not recorded; `--standard-frac` of games instead start with
+//! 0..=3 random plies so standard opening lines are covered; `--midgame-rand`
+//! plays occasional random midgame moves (invalidating `result` for earlier
+//! positions) for richer position diversity. From `--solve-empties` empty
+//! squares on the game is played exactly, and a `--keep-solved` share of
+//! those positions is written.
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -32,6 +37,16 @@ use reversi_nnue::search::search_depth;
 struct Rng(u64);
 
 impl Rng {
+    fn from_seed(seed: u64, game: u64) -> Self {
+        let mut z = seed
+            .wrapping_add(game.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+            .wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        Rng(if z == 0 { 1 } else { z })
+    }
+
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -55,6 +70,8 @@ struct Record {
     mv: u8,
     /// The side to move is the game's first player (for the result's sign).
     first: bool,
+    /// False if a random exploratory move happened after this position.
+    outcome_valid: bool,
 }
 
 fn main() {
@@ -71,6 +88,8 @@ fn main() {
     let seed = num("--seed", 0.) as u64;
     let solve_empties = num("--solve-empties", 14.) as u32;
     let keep_solved = num("--keep-solved", 0.25);
+    let standard_frac = num("--standard-frac", 0.0);
+    let midgame_rand = num("--midgame-rand", 0.0);
     let (lo, hi) = get("--random-plies")
         .and_then(|v| v.split_once(".."))
         .map(|(a, b)| (a.parse::<u64>().unwrap(), b.parse::<u64>().unwrap()))
@@ -92,17 +111,31 @@ fn main() {
                     if g >= games {
                         break;
                     }
-                    let mut rng = Rng((seed ^ (g as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)) | 1);
+                    let mut rng = Rng::from_seed(seed, g as u64);
                     let _ = t;
-                    let records =
-                        play_game(net, &tt, &mut rng, depth, lo, hi, solve_empties, keep_solved);
+                    let records = play_game(
+                        net,
+                        &tt,
+                        &mut rng,
+                        depth,
+                        lo,
+                        hi,
+                        standard_frac,
+                        midgame_rand,
+                        solve_empties,
+                        keep_solved,
+                    );
                     let mut bytes = Vec::with_capacity(records.0.len() * 20);
                     for r in &records.0 {
-                        let result = if r.first { records.1 } else { -records.1 };
+                        let result: i8 = if r.outcome_valid {
+                            (if r.first { records.1 } else { -records.1 }) as i8
+                        } else {
+                            i8::MIN
+                        };
                         bytes.extend_from_slice(&r.me.to_le_bytes());
                         bytes.extend_from_slice(&r.opp.to_le_bytes());
                         bytes.extend_from_slice(&r.score.to_le_bytes());
-                        bytes.push(result as i8 as u8);
+                        bytes.push(result as u8);
                         bytes.push(r.mv);
                     }
                     positions.fetch_add(records.0.len(), Relaxed);
@@ -139,15 +172,21 @@ fn play_game(
     depth: i32,
     lo: u64,
     hi: u64,
+    standard_frac: f64,
+    midgame_rand: f64,
     solve_empties: u32,
     keep_solved: f64,
 ) -> (Vec<Record>, i32) {
     // Standard start, black (the first player) to move.
     let (mut me, mut opp) = ((1u64 << 28) | (1u64 << 35), (1u64 << 27) | (1u64 << 36));
     let mut first = true;
-    let random = lo + rng.below(hi - lo + 1);
+    let random = if standard_frac > 0.0 && rng.chance(standard_frac) {
+        rng.below(4) // 0..=3 random plies: covers standard opening lines
+    } else {
+        lo + rng.below(hi - lo + 1)
+    };
     let mut ply = 0;
-    let mut records = Vec::new();
+    let mut records: Vec<Record> = Vec::new();
     loop {
         let legal = moves(me, opp);
         if legal == 0 {
@@ -157,14 +196,25 @@ fn play_game(
             (me, opp, first) = (opp, me, !first);
             continue;
         }
-        let sq = if ply < random {
+        let empties = (!(me | opp)).count_ones();
+        let do_rand = ply < random
+            || (midgame_rand > 0.0
+                && empties > solve_empties + 4
+                && legal.count_ones() > 1
+                && rng.chance(midgame_rand));
+        let sq = if do_rand {
+            // Invalidate game-outcome target for any earlier recorded positions.
+            if ply >= random {
+                for r in &mut records {
+                    r.outcome_valid = false;
+                }
+            }
             let mut pick = legal;
             for _ in 0..rng.below(u64::from(legal.count_ones())) {
                 pick &= pick - 1;
             }
             pick.trailing_zeros()
         } else {
-            let empties = (!(me | opp)).count_ones();
             let solved = empties <= solve_empties;
             let r = search_depth(net, tt, me, opp, if solved { 64 } else { depth });
             let sq = r.best.expect("a legal move");
@@ -175,6 +225,7 @@ fn play_game(
                     score: r.score.clamp(-32_000, 32_000) as i16,
                     mv: sq as u8,
                     first,
+                    outcome_valid: true,
                 });
             }
             sq
