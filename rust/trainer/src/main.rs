@@ -65,6 +65,9 @@ commands:
                                 moves (236 after 4), instead of --pairs random ones
             [--workers N]       search threads (6)
             [--leaves N]        leaves per game and round, apart by virtual loss (8)
+            [--temperature-plies N] sample each game's first N moves from the visit
+                                counts (0), so that games from one opening differ
+            [--temperature T]   ... from visits^(1/T) (1)
   infer     --weights FILE --input PLANES.f32 --output OUT.f32
                                 (N, 4, 8, 8) float32 in, (N, 65) float32 out: 64 move
                                 probabilities and the value per position
@@ -625,13 +628,15 @@ fn play_match(args: &mut Args) -> Result<ExitCode, String> {
         all_openings: args.flag("all-openings"),
         workers: args.num("workers", 6usize)?,
         leaves_per_round: args.num("leaves", 8u32)?,
+        temperature: args.num("temperature", 1.0f32)?,
+        temperature_plies: args.num("temperature-plies", 0u32)?,
     };
     args.finish()?;
     let started = Instant::now();
-    let points = arena::run_match(&a, &b, options, &config);
+    let (points, distinct) = arena::run_match(&a, &b, options, &config);
     let points: Vec<String> = points.iter().map(|p| p.to_string()).collect();
     println!(
-        "{{\"points\": [{}], \"seconds\": {:.1}}}",
+        "{{\"points\": [{}], \"distinct_games\": {distinct}, \"seconds\": {:.1}}}",
         points.join(", "),
         started.elapsed().as_secs_f64()
     );

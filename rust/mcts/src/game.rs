@@ -258,7 +258,7 @@ impl SimpleRng {
         SimpleRng((z ^ (z >> 31)) | 1)
     }
 
-    fn next_u64(&mut self) -> u64 {
+    pub(crate) fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
         x ^= x >> 12;
         x ^= x << 25;

@@ -37,13 +37,17 @@ pub struct MatchConfig {
     pub all_openings: bool,
     pub workers: usize,
     pub leaves_per_round: u32,
+    /// The first `temperature_plies` moves of each game are sampled from
+    /// visits^(1/temperature) (0: always the most visited move).
+    pub temperature: f32,
+    pub temperature_plies: u32,
 }
 
 enum Message {
     /// A round's positions, packed as in [`pack`], one list per network.
     Eval { worker: usize, packed: [Vec<i64>; 2] },
     /// The worker's games are over: points of network 0 per pair.
-    Done(Vec<(usize, f32)>),
+    Done(Vec<(usize, f32)>, Vec<u64>),
 }
 
 /// One worker's games, played to the end.
@@ -60,7 +64,7 @@ fn run_worker(
         let mut packed = [Vec::new(), Vec::new()];
         let (batch, nets) = pool.collect();
         if batch.is_empty() {
-            let _ = requests.send(Message::Done(pool.pair_points()));
+            let _ = requests.send(Message::Done(pool.pair_points(), pool.game_hashes()));
             return;
         }
         round_nets.clear();
@@ -87,13 +91,14 @@ fn run_worker(
 }
 
 /// Points of `a` per pair (0 to 2): pair `i` from opening `seed + i`, or from
-/// the `i`-th of [`all_openings`] with `config.all_openings`.
+/// the `i`-th of [`all_openings`] with `config.all_openings`; and the number
+/// of distinct games.
 pub fn run_match(
     a: &FoldedWeights,
     b: &FoldedWeights,
     options: NetOptions,
     config: &MatchConfig,
-) -> Vec<f32> {
+) -> (Vec<f32>, usize) {
     let _no_grad = tch::no_grad_guard();
     if options.device.is_cuda() {
         tch::Cuda::cudnn_set_benchmark(true);
@@ -110,6 +115,7 @@ pub fn run_match(
     let workers = config.workers.clamp(1, pairs.max(1));
     let (request_tx, request_rx) = crossbeam_channel::unbounded();
     let mut points = vec![0.0f32; pairs];
+    let mut games: Vec<u64> = Vec::new();
 
     std::thread::scope(|scope| {
         let mut reply_txs = Vec::new();
@@ -117,7 +123,8 @@ pub fn run_match(
             let (reply_tx, reply_rx) = crossbeam_channel::unbounded();
             reply_txs.push(reply_tx);
             let share = openings[pairs * id / workers..pairs * (id + 1) / workers].to_vec();
-            let pool = MatchPool::from_openings(share, config.simulations, config.leaves_per_round);
+            let pool = MatchPool::from_openings(share, config.simulations, config.leaves_per_round)
+                .with_temperature(config.temperature, config.temperature_plies, config.seed);
             let requests = request_tx.clone();
             scope.spawn(move || run_worker(id, pool, &requests, &reply_rx));
         }
@@ -143,8 +150,9 @@ pub fn run_match(
                         round.push((worker, packed));
                         deadline.get_or_insert_with(|| Instant::now() + MAX_WAIT);
                     }
-                    Ok(Message::Done(pair_points)) => {
+                    Ok(Message::Done(pair_points, hashes)) => {
                         live -= 1;
+                        games.extend(hashes);
                         for (pair, p) in pair_points {
                             points[pair] = p;
                         }
@@ -189,5 +197,7 @@ pub fn run_match(
             }
         }
     });
-    points
+    games.sort_unstable();
+    games.dedup();
+    (points, games.len())
 }

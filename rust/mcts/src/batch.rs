@@ -36,6 +36,10 @@ pub const ENDGAME_SOLVE_EMPTIES: u32 = 12;
 /// moves in this range, not recorded: without them most games repeat earlier
 /// ones move for move.
 const RANDOM_OPENING_PLIES: std::ops::RangeInclusive<u32> = 4..=8;
+/// Share of games that start from the standard position instead: without
+/// them the first moves of a game are never trained on, and the network
+/// plays them badly.
+const STANDARD_START_FRACTION: f32 = 0.15;
 /// Share of solved positions (at most [`ENDGAME_SOLVE_EMPTIES`] empty squares,
 /// the final board included) that become training samples; recording all of
 /// them filled half of the replay buffer with endgames.
@@ -153,7 +157,11 @@ impl Game {
     fn new() -> Self {
         let mut rng = SimpleRng::new();
         let (low, high) = (*RANDOM_OPENING_PLIES.start(), *RANDOM_OPENING_PLIES.end());
-        let plies = low + ((rng.next_f32() * (high - low + 1) as f32) as u32).min(high - low);
+        let plies = if rng.next_f32() < STANDARD_START_FRACTION {
+            0
+        } else {
+            low + ((rng.next_f32() * (high - low + 1) as f32) as u32).min(high - low)
+        };
         // Standard Reversi start: black on d5(35) and e4(28), white on d4(27) and e5(36).
         let start = Board::new((1u64 << 28) | (1u64 << 35), (1u64 << 27) | (1u64 << 36));
         let (board, is_black) = random_moves(start, true, plies, &mut rng);

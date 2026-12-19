@@ -3,7 +3,8 @@
 //!
 //! Each game is one half of a pair: a random opening played once with each
 //! network as black. Each player searches its own tree, without noise, and
-//! plays the most visited move; positions with at most
+//! plays the most visited move (or, with [`MatchPool::with_temperature`],
+//! samples the first moves from the visit counts); positions with at most
 //! [`ENDGAME_SOLVE_EMPTIES`] empty squares are solved exactly, as in self-play.
 //!
 //! One round is [`MatchPool::collect`] → evaluate every request with the
@@ -14,7 +15,9 @@ use reversi_minimax::board::Board;
 
 use crate::batch::ENDGAME_SOLVE_EMPTIES;
 use crate::endgame::solve;
+use crate::game::SimpleRng;
 use crate::game::random_opening;
+use crate::game::sample_move_from_policy;
 use crate::search::EvalRequest;
 use crate::search::MctsSearch;
 
@@ -31,6 +34,14 @@ struct ArenaGame {
     started: u32,
     /// Points of network 0, once the game is over.
     result: Option<f32>,
+    /// Moves played by the networks so far (forced and solved ones too).
+    ply: u32,
+    /// Moves below this ply are sampled from visits^(1/temperature).
+    temperature_plies: u32,
+    temperature: f32,
+    rng: SimpleRng,
+    /// Hash of the moves played, to count distinct games.
+    moves_hash: u64,
 }
 
 impl ArenaGame {
@@ -49,7 +60,15 @@ impl ArenaGame {
                 if self.started < simulations || search.in_flight() > 0 {
                     return true;
                 }
-                let m = search.best_move().expect("a searched position has a move");
+                let m = if self.ply < self.temperature_plies && self.temperature > 0.0 {
+                    let power = 1.0 / self.temperature;
+                    let policy = search.policy_target().map(|p| p.powf(power));
+                    let legal = self.board.legal_moves(self.is_black);
+                    sample_move_from_policy(policy, legal, &mut self.rng)
+                } else {
+                    search.best_move()
+                };
+                let m = m.expect("a searched position has a move");
                 self.search = None;
                 self.play(m);
                 continue;
@@ -81,6 +100,8 @@ impl ArenaGame {
     fn play(&mut self, m: u64) {
         self.board = self.board.apply_move(self.is_black, m);
         self.is_black = !self.is_black;
+        self.ply += 1;
+        self.moves_hash = (self.moves_hash ^ m).wrapping_mul(0x100000001B3).rotate_left(7);
     }
 
     fn finish(&mut self) {
@@ -139,6 +160,11 @@ impl MatchPool {
                     search: None,
                     started: 0,
                     result: None,
+                    ply: 0,
+                    temperature_plies: 0,
+                    temperature: 0.0,
+                    rng: SimpleRng::from_seed(0),
+                    moves_hash: (board.black ^ board.white.rotate_left(32)) ^ u64::from(is_black),
                 });
             }
         }
@@ -150,6 +176,21 @@ impl MatchPool {
             owners: Vec::new(),
             nets: Vec::new(),
         }
+    }
+
+    /// Sample the first `plies` moves of every game from the root visit
+    /// counts raised to 1/`temperature`, so that games from one opening
+    /// differ; each game draws from its own stream of `seed`.
+    pub fn with_temperature(mut self, temperature: f32, plies: u32, seed: u64) -> Self {
+        for (i, game) in self.games.iter_mut().enumerate() {
+            game.temperature = temperature;
+            game.temperature_plies = plies;
+            // Spread the seed first: `seed + k` must not reuse the streams of
+            // `seed` shifted by a few games.
+            let base = SimpleRng::from_seed(seed).next_u64();
+            game.rng = SimpleRng::from_seed(base.wrapping_add(game.pair as u64 * 2 + i as u64 % 2));
+        }
+        self
     }
 
     /// Advance every game to its next evaluations and return them with the
@@ -206,6 +247,12 @@ impl MatchPool {
     pub fn done(&mut self) -> bool {
         let simulations = self.simulations;
         self.games.iter_mut().all(|game| !game.advance(simulations))
+    }
+
+    /// A hash of each game's moves (equal for games played move for move
+    /// alike from the same opening).
+    pub fn game_hashes(&self) -> Vec<u64> {
+        self.games.iter().map(|g| g.moves_hash ^ u64::from(g.first_is_black)).collect()
     }
 
     /// Points of network 0 per pair (0 to 2), for the pairs of this pool.

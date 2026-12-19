@@ -117,12 +117,18 @@ fn set_games_shrinks_and_grows_the_pool() {
 fn games_start_randomly_and_record_few_solved_positions() {
     let records = run_pool(&mut SelfPlayPool::new(16, 8), 200);
     let positions: Vec<_> = records.iter().flat_map(|r| &r.positions).collect();
-    // Four to eight unrecorded random moves: at least 4 + 4 discs, and the
-    // openings differ.
-    assert!(positions.iter().all(|p| (p.board.black | p.board.white).count_ones() >= 8));
+    // Some games from the standard position, the rest after four to eight
+    // unrecorded random moves (at least 4 + 4 discs), with differing openings.
+    let first_discs = |r: &GameRecord| {
+        let b = r.positions[0].board;
+        (b.black | b.white).count_ones()
+    };
+    let standard = records.iter().filter(|r| first_discs(r) == 4).count();
+    assert!((10..60).contains(&standard), "{standard} of 200 games from the standard position");
+    assert!(records.iter().all(|r| first_discs(r) == 4 || first_discs(r) >= 8));
     let starts: std::collections::HashSet<_> =
         records.iter().map(|r| (r.positions[0].board.black, r.positions[0].board.white)).collect();
-    assert!(starts.len() > 150, "{} distinct first positions in 200 games", starts.len());
+    assert!(starts.len() > 120, "{} distinct first positions in 200 games", starts.len());
     // About a quarter of the solved positions (13 searched + 2 terminal per
     // game at most) are kept.
     let solved = positions
