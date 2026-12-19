@@ -62,7 +62,12 @@ impl ArenaGame {
                 }
                 let m = if self.ply < self.temperature_plies && self.temperature > 0.0 {
                     let power = 1.0 / self.temperature;
-                    let policy = search.policy_target().map(|p| p.powf(power));
+                    // Relative to the most visited move, which stays at 1:
+                    // at a low temperature the raw shares would all
+                    // underflow to 0.
+                    let target = search.policy_target();
+                    let max = target.iter().fold(0.0f32, |a, &p| a.max(p));
+                    let policy = target.map(|p| if max > 0.0 { (p / max).powf(power) } else { p });
                     let legal = self.board.legal_moves(self.is_black);
                     sample_move_from_policy(policy, legal, &mut self.rng)
                 } else {
@@ -249,8 +254,9 @@ impl MatchPool {
         self.games.iter_mut().all(|game| !game.advance(simulations))
     }
 
-    /// A hash of each game's moves (equal for games played move for move
-    /// alike from the same opening).
+    /// A hash of each game: its moves and which network played black. Two
+    /// games are equal only if the same network played the same moves from
+    /// the same opening; the colour-swapped half of a pair counts apart.
     pub fn game_hashes(&self) -> Vec<u64> {
         self.games.iter().map(|g| g.moves_hash ^ u64::from(g.first_is_black)).collect()
     }
