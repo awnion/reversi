@@ -97,7 +97,11 @@ TEST_GROUPS = [
     ),
     ("total", "Engine and network", "", ""),
     ("pair", "Network pair", "", ""),
+    ("laptop", "Laptop", "", ""),
 ]
+# The four conditions of the candidate chart: (ms, threads).
+CONDITIONS = [(100, 1), (500, 1), (100, 8), (500, 8)]
+CANDIDATE = "pnn2-pw-w48-b8"
 RUN_META = {
     "nnue-distill": ("nue", "Start: NueRev weights"),
     "nnue-scratch": ("alt", "Start: random weights"),
@@ -912,21 +916,63 @@ def chart_tests(name: str, title: str, tests: list[dict], groups: list[str]) -> 
         for key, _, heading, note in TEST_GROUPS
         if key in groups
     ]
+    forest(
+        name,
+        title,
+        "100 ms for each move, 1 thread. Point: Elo difference. Line: 95 % interval.",
+        sections,
+    )
+
+
+def chart_candidate(tests: list[dict]) -> None:
+    """The candidate for the browser at each time and number of threads."""
+
+    def rows(group: str, test_id: str) -> list[dict]:
+        found = {
+            (t["ms"], t["threads"]): t
+            for t in tests
+            if t["group"] == group and t["id"] == test_id
+        }
+        return [
+            found[c] | {"name": f"{c[0]} ms, {c[1]} thread{'s' if c[1] > 1 else ''}"}
+            for c in CONDITIONS
+            if c in found
+        ]
+
+    forest(
+        "candidate.svg",
+        "Candidate for the browser",
+        "Pairwise network, width 48. Point: Elo difference. Line: 95 % interval.",
+        [
+            (
+                "Engine and network",
+                "against the v3.1 engine with the v3.1 network",
+                rows("total", "v4+" + CANDIDATE),
+            ),
+            (
+                "Network only",
+                "against the v3.1 network, same v4 search",
+                rows("pnn2", CANDIDATE),
+            ),
+        ],
+    )
+
+
+def forest(name: str, title: str, subtitle: str, sections: list[tuple]) -> None:
+    """Rows of Elo intervals in sections of (heading, note, tests)."""
     sections = [s for s in sections if s[2]]
     rows = [t for _, _, ts in sections for t in ts]
     if not rows:
         return
     row_h, head_h, top = 22, 40, 78
     height = top + len(rows) * row_h + len(sections) * head_h + 44
-    svg = Svg(
-        height,
-        title,
-        "100 ms for each move, 1 thread. Point: Elo difference. Line: 95 % interval.",
-    )
+    svg = Svg(height, title, subtitle)
     x0, x1 = 400, 670
-    v_min = min(-20, math.floor(min(t["elo_lo"] for t in rows) / 20) * 20)
-    v_max = max(20, math.ceil(max(t["elo_hi"] for t in rows) / 20) * 20)
-    step = 20 if v_max - v_min <= 160 else 40
+    lo, hi = min(t["elo_lo"] for t in rows), max(t["elo_hi"] for t in rows)
+    step = 20 if max(hi, 20) - min(lo, -20) <= 160 else 40
+    # Limits on multiples of the step, so that 0 is always a grid line.
+    v_min = min(-step, math.floor(lo / step) * step)
+    v_max = max(step, math.ceil(hi / step) * step)
 
     def x(v):
         return x0 + (x1 - x0) * (v - v_min) / (v_max - v_min)
@@ -1052,7 +1098,8 @@ def chart_exact(tests: list[dict], exact: list[dict]) -> None:
 
 
 def interval(r: dict | None) -> str:
-    if not r:
+    # A match of a few games with one result has no interval.
+    if not r or r["elo_lo"] == r["elo_hi"]:
         return ""
     return f"{signed(r['elo'])} [{signed(r['elo_lo'])}, {signed(r['elo_hi'])}]"
 
@@ -1227,6 +1274,7 @@ def main() -> None:
     )
     chart_tests("network_tests.svg", "Networks for v4", tests, ["pnn1", "pnn2"])
     chart_exact(tests, exact)
+    chart_candidate(tests)
 
     blocks = {
         "matches": table_matches(rows),

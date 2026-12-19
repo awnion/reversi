@@ -77,9 +77,27 @@ Data: [Self-play generations](#self-play-generations).
 
 ## Work on v4
 
-Version v4 is not complete. Each test in this section compares one change
-with the engine or the network before it. The tests ran on the training
-server. Data: [Tests for v4](#tests-for-v4).
+Version v4 has a faster engine and a network in a new format. Each test in
+this section compares one change with the engine or the network before it.
+The tests ran on the training server. Data: [Tests for v4](#tests-for-v4).
+
+### Candidate for the browser
+
+![Elo of the candidate at each time and number of threads](docs/nnue/charts/candidate.svg)
+
+- The candidate is the v4 engine with the pairwise network of width 48.
+- Against the v3.1 engine with the v3.1 network, the candidate is stronger
+  in all four conditions.
+- The network alone gives approximately 45 Elo at 100 ms. At 500 ms it gives
+  no gain in 120 games. Thus at 500 ms the gain comes from the engine.
+- The browser plays with 500 ms or more for each move. The default is
+  1 000 ms. The selection of the network used tests at 100 ms, thus it is
+  not final.
+- On a laptop with 8 threads, the candidate got 5.5 of 8 points against the
+  v3.1 engine at 100 ms, and 1 of 2 points at 500 ms. It got 8 of 10 points
+  against ZeroRev 6×48. These matches are too short to give an interval.
+- The size of the engine file for the browser increases from 6.0 MB to
+  9.9 MB. With gzip compression it increases from 4.6 MB to 7.2 MB.
 
 ### Search
 
@@ -102,8 +120,8 @@ server. Data: [Tests for v4](#tests-for-v4).
   started from random weights and learned from 39 million positions is equal
   to v3.1, which learned from 16 million.
 - PNN2 is a new format. It has 50 pattern instances in 12 groups, and
-  16 inputs that describe the full board. All PNN2 networks with
-  1 000 games are stronger than v3.1.
+  16 inputs that describe the full board. At 100 ms, all PNN2 networks
+  with 1 000 games are stronger than v3.1.
 - "Pairwise" networks multiply pairs of values, as Stockfish does. Their
   evaluation is faster. The pairwise network with a width of 48 has a file
   size of 6.8 MB.
@@ -122,12 +140,12 @@ Data: [Positions with exact results](#positions-with-exact-results).
 
 ### Open points
 
-- The browser uses many threads. The tests with 8 threads have too few games
-  to show a difference.
-- The tests at 500 ms have 60 games each. Their intervals are wide.
-- The v4 engine with a PNN2 network played against the v3.1 engine with the
-  v3.1 network. It got 60.8 % of the points at 100 ms (200 games) and 60.0 %
-  at 500 ms (40 games).
+- Which PNN2 network is the strongest at 500 ms and at 1 000 ms. The tests
+  at 500 ms have 60 games each, and their intervals are wide.
+- Why the gain of the network becomes smaller when the search is deeper.
+  The Multi-ProbCut parameters are from an older network.
+- The strength of v4 against the MCTS bots. The charts in
+  [Strength](#strength) do not show v4.
 
 ## Versions
 
@@ -187,13 +205,28 @@ Data: [Positions with exact results](#positions-with-exact-results).
 - At 100 ms for each move, the smaller error did not give more points. The
   results of v3 and v3.1 are equal within the error of the measurement.
 
-### v4: in progress
+### v4: faster engine, PNN2 network
 
 - Engine: faster board functions, an evaluation with integers only, and a
-  transposition table with 4 entries in each slot.
+  transposition table with 4 entries in each slot. The search is two times
+  faster than v3.1 with the same network.
+- With many threads, the engine uses the result of the thread that searched
+  the deepest.
 - Network: the PNN2 format. The engine reads PNN1 files also.
+- Inputs: 50 pattern instances in 12 groups, with 143 766 different states.
+  The corner group of 2×5 squares replaces the group of 2×4 squares. A
+  triangle of 10 squares is new. 16 more inputs describe the full board: the
+  number of moves, the number of discs and the parity.
+- The network multiplies pairs of values ("pairwise"). The width is 48. The
+  outputs are 8 heads, as in v3.
+- Training data: 48.6 million positions. 23.9 million are from ZeroRev 6×48
+  and from the dataset of the teacher. 24.7 million are from alpha-beta
+  self-play with the v3.1 network and its successors. The solver gave the
+  exact result for 17 % of the alpha-beta positions.
+- The file has a size of 6.8 MB.
 - A new tool measures a network on positions with exact results.
-- The network for the browser is not selected. See [Work on v4](#work-on-v4).
+- The selection of the network is not final. See
+  [Candidate for the browser](#candidate-for-the-browser).
 
 ## Data
 
@@ -234,6 +267,9 @@ Data: [Positions with exact results](#positions-with-exact-results).
 
 - Machine: the training server, 48 cores. Each engine uses 1 thread unless
   the table shows a different number. 8 to 20 games run at the same time.
+- The rows with the name "Laptop" ran on a laptop with 8 fast cores. One
+  game ran at a time, and each engine used 8 threads.
+- A match with a small number of games and one result has no interval.
 - The program and the openings are the same as in
   [Timed matches](#timed-matches).
 - A test with more than 200 games is the sum of two matches with different
@@ -285,22 +321,34 @@ Data: [Positions with exact results](#positions-with-exact-results).
 | PNN2 network | Pairwise, width 64, 85 % alpha-beta data | v3.1 network, same search | 100 | 1 | 200 | 52.0 % | +14 [−10, +38] | 12.5 | 12.8 |
 | PNN2 network | 50 patterns, width 96 | v3.1 network, same search | 100 | 1 | 200 | 51.7 % | +12 [−14, +39] | 12.2 | 12.8 |
 | PNN2 network | Pairwise, width 96 | v3.1 network, same search | 100 | 1 | 200 | 49.5 % | −4 [−34, +27] | 12.1 | 12.7 |
-| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 100 | 8 | 40 | 53.8 % | +26 [−31, +84] | 14.1 | 14.3 |
+| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 100 | 8 | 240 | 56.9 % | +48 [+25, +72] | 14.0 | 14.1 |
+| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 100 | 8 | 200 | 56.2 % | +44 [+16, +72] | 14.3 | 14.2 |
 | PNN2 network | 50 patterns, width 48 | v3.1 network, same search | 500 | 1 | 60 | 59.2 % | +64 [+16, +115] | 15.2 | 15.2 |
 | PNN2 network | 50 patterns, width 64 | v3.1 network, same search | 500 | 1 | 60 | 55.0 % | +35 [−18, +89] | 14.8 | 15.2 |
 | PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 1 | 60 | 53.3 % | +23 [−12, +59] | 14.8 | 14.9 |
 | PNN2 network | 50 patterns, width 64, 12 heads | v3.1 network, same search | 500 | 1 | 60 | 52.5 % | +17 [−38, +73] | 14.8 | 15.0 |
 | PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 1 | 60 | 50.0 % | 0 [−40, +40] | 15.2 | 15.0 |
 | PNN2 network | Pairwise, width 64 | ZeroRev 6×48, MCTS | 500 | 8 | 12 | 70.8 % | +154 [+8, +392] | 16.1 |  |
-| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 8 | 12 | 41.7 % | −58 [−136, +14] | 15.9 | 15.7 |
+| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 8 | 72 | 50.7 % | +5 [−29, +39] | 15.9 | 15.9 |
+| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 8 | 60 | 50.0 % | 0 [−33, +33] | 16.4 | 16.1 |
 | Engine and network | v4 engine with 50 patterns, width 64 (PNN2) | v3.1 engine, v3.1 network | 100 | 1 | 200 | 60.8 % | +76 [+45, +108] | 12.5 | 12.0 |
+| Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 100 | 1 | 200 | 58.8 % | +61 [+30, +94] | 12.8 | 11.9 |
+| Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 100 | 8 | 100 | 62.5 % | +89 [+48, +132] | 14.2 | 13.0 |
+| Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 500 | 1 | 40 | 66.2 % | +117 [+47, +199] | 15.2 | 14.2 |
 | Engine and network | v4 engine with 50 patterns, width 64 (PNN2) | v3.1 engine, v3.1 network | 500 | 1 | 40 | 60.0 % | +70 [+12, +133] | 14.9 | 14.0 |
+| Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 500 | 8 | 30 | 61.7 % | +83 [+8, +166] | 16.6 | 15.3 |
 | Network pair | Pairwise, width 48 | 50 patterns, width 64 | 100 | 1 | 200 | 53.2 % | +23 [−2, +47] | 12.8 | 12.4 |
 | Network pair | Pairwise, width 48 | Pairwise, width 64 | 100 | 1 | 200 | 51.7 % | +12 [−17, +42] | 12.9 | 12.6 |
 | Network pair | Pairwise, width 64 | 50 patterns, width 64 | 100 | 1 | 600 | 51.5 % | +10 [−6, +27] | 12.6 | 12.5 |
 | Network pair | 50 patterns, width 64 | 50 patterns, width 48 | 100 | 1 | 200 | 50.0 % | 0 [−29, +29] | 12.4 | 12.7 |
 | Network pair | Pairwise, width 96 | Pairwise, width 64 | 100 | 1 | 200 | 48.0 % | −14 [−40, +12] | 12.2 | 12.6 |
 | Network pair | 50 patterns, width 64, 12 heads | 50 patterns, width 64 | 100 | 1 | 200 | 47.2 % | −19 [−48, +9] | 12.5 | 12.5 |
+| Laptop | v4 engine with Pairwise, width 48 (PNN2) | ZeroRev 6×48, MCTS | 100 | 8 | 8 | 75.0 % | +191 [+35, +512] | 14.2 |  |
+| Laptop | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 100 | 8 | 8 | 68.8 % | +137 [−33, +429] | 14.2 | 12.9 |
+| Laptop | Pairwise, width 48 | v3.1 network, same search | 100 | 8 | 8 | 50.0 % |  | 14.5 | 14.3 |
+| Laptop | v4 engine with Pairwise, width 48 (PNN2) | ZeroRev 6×48, MCTS | 500 | 8 | 2 | 100.0 % |  | 17.4 |  |
+| Laptop | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 500 | 8 | 2 | 50.0 % |  | 17.6 | 15.0 |
+| Laptop | Pairwise, width 48 | v3.1 network, same search | 500 | 8 | 2 | 50.0 % |  | 16.8 | 17.8 |
 <!-- /auto:tests -->
 
 ### Positions with exact results
@@ -314,6 +362,8 @@ with the solver.
 |---|---|---:|---:|
 | Pairwise, width 64 | PNN2 | 93.21 % | 406 ns |
 | 50 patterns, width 64, soft target | PNN2 | 93.18 % | 492 ns |
+| Pairwise, width 48, weight decay × 2 | PNN2 | 93.16 % | 351 ns |
+| Pairwise, width 64, weight decay × 2 | PNN2 | 93.15 % | 403 ns |
 | 50 patterns, width 48 | PNN2 | 93.14 % | 445 ns |
 | Pairwise, width 96 | PNN2 | 93.14 % | 541 ns |
 | Pairwise, width 128 | PNN2 | 93.14 % | 571 ns |
@@ -453,7 +503,7 @@ The table comes from `rust/nnue/src/pattern.rs`.
 | nnue-distill | 28 | 52 | 409733 | 0.1805 | 35.9 % | +16 [−23, +54] | +40 [+1, +80] |
 | nnue-distill | 29 | 54 | 409312 | 0.1803 | 35.7 % | −7 [−43, +29] | +98 [+56, +143] |
 | nnue-distill | 30 | 55 | 410096 | 0.1767 | 36.3 % | −10 [−48, +27] | +72 [+32, +115] |
-| nnue-scratch | 1 | 18 | 408621 | 0.1721 | 20.7 % | +1200 [+1200, +1200] | −503 [−647, −421] |
+| nnue-scratch | 1 | 18 | 408621 | 0.1721 | 20.7 % |  | −503 [−647, −421] |
 | nnue-scratch | 2 | 22 | 409185 | 0.1837 | 21.9 % | +478 [+401, +607] | −168 [−217, −125] |
 | nnue-scratch | 3 | 25 | 409215 | 0.1821 | 24.4 % | +83 [+43, +125] | −69 [−114, −25] |
 | nnue-scratch | 4 | 28 | 409382 | 0.1843 | 25.8 % | +56 [+15, +99] | −52 [−96, −11] |
