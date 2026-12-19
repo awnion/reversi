@@ -1379,9 +1379,15 @@ def run_loop(args):
 
         # Promote if not weaker than current best (avoids regressing data gen).
         if m_prev["score"] >= PROMOTE_SCORE:
-            shutil.copy2(nxt_bin, best_bin)
+            # The copies are made first and renamed together, so a stop
+            # does not leave a network with the checkpoint of a different one.
+            pairs = [(nxt_bin, best_bin)]
             if nxt_pt.exists():
-                shutil.copy2(nxt_pt, best_pt)
+                pairs.append((nxt_pt, best_pt))
+            for src, dst in pairs:
+                shutil.copy2(src, dst.with_name(dst.name + ".tmp"))
+            for _, dst in pairs:
+                dst.with_name(dst.name + ".tmp").replace(dst)
             record(dict(gen=gen + 1, kind="promote", score=m_prev["score"]))
 
         (run / f"gen{gen + 1:03d}.done").write_text("ok\n")
