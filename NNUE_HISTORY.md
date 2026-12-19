@@ -247,6 +247,7 @@ Data: [Positions with exact results](#positions-with-exact-results).
   times, one time with each colour.
 - All matches use 1 thread.
 - The raw records are in [docs/nnue/results.jsonl](docs/nnue/results.jsonl).
+- The date of a v4 record is the time when its set of matches ended.
 
 <!-- auto:matches -->
 | Version | Player | ms | Opponent | Games | Points | Elo [95 %] | Depth | Speed |
