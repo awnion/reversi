@@ -1156,6 +1156,30 @@ def _pool_matches(m1: dict, m2: dict) -> dict:
     )
 
 
+def _finished_generations(run: Path) -> int:
+    """The last generation of the loop that is complete (`gen<N>.done`)."""
+    done = {int(p.stem[3:]) for p in run.glob("gen[0-9][0-9][0-9].done")}
+    marked = run / "done-markers"
+    if not marked.exists():
+        # A run from before the markers. The old loop started a generation
+        # only after the one before it, so all but the last are complete; the
+        # last is complete if its match against the anchor is in the log.
+        exported = {int(p.stem[3:]) for p in run.glob("gen[0-9][0-9][0-9].bin")}
+        last = max(exported, default=0)
+        matched = set()
+        log = run / "log.jsonl"
+        for line in log.read_text().splitlines() if log.exists() else []:
+            row = json.loads(line)
+            if row.get("kind") == "vs_anchor":
+                matched.add(int(row["gen"]))
+        for g in exported:
+            if 0 < g < last or (g == last and g in matched):
+                (run / f"gen{g:03d}.done").write_text("ok\n")
+                done.add(g)
+        marked.write_text("ok\n")
+    return max(done, default=0)
+
+
 def run_loop(args):
     """Multi-generation alpha-beta self-play → train → proxy → gate loop."""
     run = Path(args.run)
@@ -1180,8 +1204,7 @@ def run_loop(args):
         if gen0_pt.exists():
             shutil.copy2(gen0_pt, best_pt)
 
-    done_markers = sorted(run.glob("gen[0-9][0-9][0-9].done"))
-    gen = max((int(p.stem[3:]) for p in done_markers), default=0)
+    gen = _finished_generations(run)
     if args.proxy_bin and args.proxy_data and gen == 0:
         record(
             dict(
