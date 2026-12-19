@@ -88,11 +88,12 @@ The tests ran on the training server. Data: [Tests for v4](#tests-for-v4).
 - The candidate is the v4 engine with the pairwise network of width 48.
 - Against the v3.1 engine with the v3.1 network, the candidate is stronger
   in all four conditions.
-- The network alone gives approximately 45 Elo at 100 ms. At 500 ms it gives
-  no gain in 120 games. Thus at 500 ms the gain comes from the engine.
+- The network alone gives approximately 45 Elo at 100 ms and 35 Elo at
+  500 ms. The first test at 500 ms had 60 games and showed no gain. A
+  second test with 600 games showed the gain.
 - The browser plays with 500 ms or more for each move. The default is
-  1 000 ms. The selection of the network used tests at 100 ms, thus it is
-  not final.
+  1 000 ms. Five PNN2 networks played 600 games each at 500 ms. This
+  network and a variant of it with more weight decay got the best results.
 - On a laptop with 8 threads, the candidate got 5.5 of 8 points against the
   v3.1 engine at 100 ms, and 1 of 2 points at 500 ms. It got 8 of 10 points
   against ZeroRev 6×48. These matches are too short to give an interval.
@@ -140,10 +141,10 @@ Data: [Positions with exact results](#positions-with-exact-results).
 
 ### Open points
 
-- Which PNN2 network is the strongest at 500 ms and at 1 000 ms. The tests
-  at 500 ms have 60 games each, and their intervals are wide.
-- Why the gain of the network becomes smaller when the search is deeper.
-  The Multi-ProbCut parameters are from an older network.
+- The strength of the candidate at 1 000 ms, and at 500 ms with 8 threads
+  in a longer match.
+- The Multi-ProbCut parameters are from an older network. New parameters
+  can make the search of the PNN2 network deeper.
 - The strength of v4 against the MCTS bots. The charts in
   [Strength](#strength) do not show v4.
 
@@ -225,7 +226,7 @@ Data: [Positions with exact results](#positions-with-exact-results).
   exact result for 17 % of the alpha-beta positions.
 - The file has a size of 6.8 MB.
 - A new tool measures a network on positions with exact results.
-- The selection of the network is not final. See
+- The browser uses this network. See
   [Candidate for the browser](#candidate-for-the-browser).
 
 ## Data
@@ -323,11 +324,12 @@ Data: [Positions with exact results](#positions-with-exact-results).
 | PNN2 network | Pairwise, width 96 | v3.1 network, same search | 100 | 1 | 200 | 49.5 % | −4 [−34, +27] | 12.1 | 12.7 |
 | PNN2 network | Pairwise, width 64 | v3.1 network, same search | 100 | 8 | 240 | 56.9 % | +48 [+25, +72] | 14.0 | 14.1 |
 | PNN2 network | Pairwise, width 48 | v3.1 network, same search | 100 | 8 | 200 | 56.2 % | +44 [+16, +72] | 14.3 | 14.2 |
-| PNN2 network | 50 patterns, width 48 | v3.1 network, same search | 500 | 1 | 60 | 59.2 % | +64 [+16, +115] | 15.2 | 15.2 |
-| PNN2 network | 50 patterns, width 64 | v3.1 network, same search | 500 | 1 | 60 | 55.0 % | +35 [−18, +89] | 14.8 | 15.2 |
-| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 1 | 60 | 53.3 % | +23 [−12, +59] | 14.8 | 14.9 |
+| PNN2 network | Pairwise, width 48, weight decay × 2 | v3.1 network, same search | 500 | 1 | 600 | 55.1 % | +35 [+21, +50] | 15.2 | 15.0 |
+| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 1 | 660 | 54.9 % | +34 [+20, +49] | 15.2 | 15.0 |
+| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 1 | 660 | 53.4 % | +24 [+12, +36] | 14.9 | 15.0 |
+| PNN2 network | 50 patterns, width 48 | v3.1 network, same search | 500 | 1 | 660 | 53.4 % | +24 [+11, +37] | 15.0 | 15.0 |
+| PNN2 network | 50 patterns, width 64 | v3.1 network, same search | 500 | 1 | 660 | 52.9 % | +20 [+7, +34] | 14.8 | 15.0 |
 | PNN2 network | 50 patterns, width 64, 12 heads | v3.1 network, same search | 500 | 1 | 60 | 52.5 % | +17 [−38, +73] | 14.8 | 15.0 |
-| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 1 | 60 | 50.0 % | 0 [−40, +40] | 15.2 | 15.0 |
 | PNN2 network | Pairwise, width 64 | ZeroRev 6×48, MCTS | 500 | 8 | 12 | 70.8 % | +154 [+8, +392] | 16.1 |  |
 | PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 8 | 72 | 50.7 % | +5 [−29, +39] | 15.9 | 15.9 |
 | PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 8 | 60 | 50.0 % | 0 [−33, +33] | 16.4 | 16.1 |
