@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 336" width="880" height="336" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="335" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Games in the browser: discs at the end</text>
+  <text x="24.0" y="51.0" class="m">1 s for each move, 8 threads, standard start. Each bar is one game of 64 discs.</text>
+  <rect x="330.0" y="80.0" width="10.0" height="10.0" rx="2" class="f-nue"/>
+  <text x="346.0" y="89.0" class="b">NueRev</text>
+  <rect x="700.0" y="80.0" width="10.0" height="10.0" rx="2" class="f-neutral"/>
+  <text x="694.0" y="89.0" class="b" text-anchor="end">opponent</text>
+  <text x="24.0" y="127.0" class="b">v1</text>
+  <text x="56.0" y="127.0">against ZeroRev 4×32</text>
+  <circle cx="262" cy="122.0" r="6" class="f-ink s-ink" stroke-width="1.2"/>
+  <text x="320.0" y="126.0" class="b" text-anchor="end">27</text>
+  <path d="M330.0,112.0 H489.3 Q489.3,112.0 489.3,112.0 V132.0 Q489.3,132.0 489.3,132.0 H330.0 Z" class="f-nue"/>
+  <path d="M491.3,112.0 H706.0 Q710.0,112.0 710.0,116.0 V128.0 Q710.0,132.0 706.0,132.0 H491.3 Z" class="f-neutral"/>
+  <text x="720.0" y="126.0" class="m">37</text>
+  <text x="762.0" y="126.0" class="m">▼ loss</text>
+  <circle cx="262" cy="152.0" r="6" class="f-bg s-ink" stroke-width="1.2"/>
+  <text x="320.0" y="156.0" class="b" text-anchor="end">31</text>
+  <path d="M330.0,142.0 H513.1 Q513.1,142.0 513.1,142.0 V162.0 Q513.1,162.0 513.1,162.0 H330.0 Z" class="f-nue"/>
+  <path d="M515.1,142.0 H706.0 Q710.0,142.0 710.0,146.0 V158.0 Q710.0,162.0 706.0,162.0 H515.1 Z" class="f-neutral"/>
+  <text x="720.0" y="156.0" class="m">33</text>
+  <text x="762.0" y="156.0" class="m">▼ loss</text>
+  <text x="24.0" y="201.0" class="b">v3</text>
+  <text x="56.0" y="201.0">against ZeroRev 4×32</text>
+  <circle cx="262" cy="196.0" r="6" class="f-ink s-ink" stroke-width="1.2"/>
+  <text x="320.0" y="200.0" class="b" text-anchor="end">43</text>
+  <path d="M330.0,186.0 H584.3 Q584.3,186.0 584.3,186.0 V206.0 Q584.3,206.0 584.3,206.0 H330.0 Z" class="f-nue"/>
+  <path d="M586.3,186.0 H706.0 Q710.0,186.0 710.0,190.0 V202.0 Q710.0,206.0 706.0,206.0 H586.3 Z" class="f-neutral"/>
+  <text x="720.0" y="200.0" class="m">21</text>
+  <text x="762.0" y="200.0" class="b">▲ win</text>
+  <circle cx="262" cy="226.0" r="6" class="f-bg s-ink" stroke-width="1.2"/>
+  <text x="320.0" y="230.0" class="b" text-anchor="end">35</text>
+  <path d="M330.0,216.0 H536.8 Q536.8,216.0 536.8,216.0 V236.0 Q536.8,236.0 536.8,236.0 H330.0 Z" class="f-nue"/>
+  <path d="M538.8,216.0 H706.0 Q710.0,216.0 710.0,220.0 V232.0 Q710.0,236.0 706.0,236.0 H538.8 Z" class="f-neutral"/>
+  <text x="720.0" y="230.0" class="m">29</text>
+  <text x="762.0" y="230.0" class="b">▲ win</text>
+  <text x="24.0" y="275.0" class="b">v3</text>
+  <text x="56.0" y="275.0">against ZeroRev 6×48</text>
+  <circle cx="262" cy="270.0" r="6" class="f-ink s-ink" stroke-width="1.2"/>
+  <text x="320.0" y="274.0" class="b" text-anchor="end">32</text>
+  <path d="M330.0,260.0 H519.0 Q519.0,260.0 519.0,260.0 V280.0 Q519.0,280.0 519.0,280.0 H330.0 Z" class="f-nue"/>
+  <path d="M521.0,260.0 H706.0 Q710.0,260.0 710.0,264.0 V276.0 Q710.0,280.0 706.0,280.0 H521.0 Z" class="f-neutral"/>
+  <text x="720.0" y="274.0" class="m">32</text>
+  <text x="762.0" y="274.0" class="m">= draw</text>
+  <circle cx="262" cy="300.0" r="6" class="f-bg s-ink" stroke-width="1.2"/>
+  <text x="320.0" y="304.0" class="b" text-anchor="end">35</text>
+  <path d="M330.0,290.0 H536.8 Q536.8,290.0 536.8,290.0 V310.0 Q536.8,310.0 536.8,310.0 H330.0 Z" class="f-nue"/>
+  <path d="M538.8,290.0 H706.0 Q710.0,290.0 710.0,294.0 V306.0 Q710.0,310.0 706.0,310.0 H538.8 Z" class="f-neutral"/>
+  <text x="720.0" y="304.0" class="m">29</text>
+  <text x="762.0" y="304.0" class="b">▲ win</text>
+  <line x1="520.0" y1="106.0" x2="520.0" y2="314.0" class="s-ink" stroke-width="1.0" stroke-dasharray="2,3" opacity="0.7"/>
+  <text x="520.0" y="328.0" class="m sm" text-anchor="middle">32 discs</text>
+  <text x="262.0" y="89.0" class="m sm" text-anchor="middle">colour</text>
+</svg>

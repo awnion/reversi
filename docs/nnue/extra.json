@@ -1,0 +1,22 @@
+{
+  "browser_games": [
+    {"version": "v1", "opponent": "ZeroRev 4×32", "colour": "black", "own": 27, "opp": 37},
+    {"version": "v1", "opponent": "ZeroRev 4×32", "colour": "white", "own": 31, "opp": 33},
+    {"version": "v3", "opponent": "ZeroRev 4×32", "colour": "black", "own": 43, "opp": 21},
+    {"version": "v3", "opponent": "ZeroRev 4×32", "colour": "white", "own": 35, "opp": 29},
+    {"version": "v3", "opponent": "ZeroRev 6×48", "colour": "black", "own": 32, "opp": 32},
+    {"version": "v3", "opponent": "ZeroRev 6×48", "colour": "white", "own": 35, "opp": 29}
+  ],
+  "bench": [
+    {"name": "Search to depth 8", "short": "Depth-8 search", "unit": "s", "v0": 4.53, "v1": 0.40, "v2": 0.203},
+    {"name": "Exact solution, 14 empty squares", "short": "Exact solver", "unit": "s", "v0": 7.65, "v1": 0.33, "v2": 0.165}
+  ],
+  "evals": [
+    {"name": "NueRev, 128 squares", "family": "nnue", "mse": 0.3919, "ns": 928},
+    {"name": "Pattern w48", "family": "nnue", "mse": 0.3303, "ns": 373},
+    {"name": "Pattern w64", "family": "nnue", "mse": 0.3272, "ns": 1475},
+    {"name": "Pattern w48 v2, in the browser", "family": "nnue", "mse": 0.3260, "ns": 373},
+    {"name": "Int8Rev, ResNet 4×32", "family": "resnet", "mse": 0.3648, "ns": 200000, "approx": true},
+    {"name": "ZeroRev 6×48, the teacher", "family": "teacher", "mse": 0.3316, "ns": 300000, "approx": true}
+  ]
+}
