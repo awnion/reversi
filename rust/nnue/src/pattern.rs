@@ -372,6 +372,7 @@ pub struct PatternNnue {
     h2: usize,
     buckets: usize,
     global_dim: usize,
+    pairwise: bool,
     tables: Tables,
     /// `[total_features][width]` quantized to `i16` by `QA`.
     emb: Vec<i16>,
@@ -437,18 +438,21 @@ impl PatternNnue {
         let h1 = usize::from(read_u16(&mut pos)?);
         let h2 = usize::from(read_u16(&mut pos)?);
         let buckets = usize::from(read_u16(&mut pos)?);
-        let (pat_set, global_dim, has_policy) = if is_v2 {
+        let (pat_set, global_dim, has_policy, pairwise) = if is_v2 {
             let ps = read_u16(&mut pos)?;
             let gd = usize::from(read_u16(&mut pos)?);
             let flags = read_u16(&mut pos)?;
-            (ps, gd, (flags & 1) != 0)
+            (ps, gd, (flags & 1) != 0, (flags & 2) != 0)
         } else {
-            (0u16, 0usize, true)
+            (0u16, 0usize, true, false)
         };
         let total_features = read_u32(&mut pos)? as usize;
 
         if width > MAX_W || h1 > MAX_H1 || h2 > MAX_H2 {
             return Err(format!("PNN dims ({width}, {h1}, {h2}) exceed limits"));
+        }
+        if pairwise && !width.is_multiple_of(2) {
+            return Err(format!("pairwise PNN2 requires even width, got {width}"));
         }
         if global_dim != 0 && global_dim != GLOBAL_DIM_V2 {
             return Err(format!("unsupported global_dim {global_dim}"));
@@ -477,7 +481,8 @@ impl PatternNnue {
         let emb_bias_f = read_f32s(&mut pos, width)?;
         let emb_bias: Vec<i16> = emb_bias_f.iter().map(|&x| quant_i16(x, QA)).collect();
 
-        let in_dim = 2 * width + global_dim;
+        let act_dim = if pairwise { width } else { 2 * width };
+        let in_dim = act_dim + global_dim;
         let fc1_w_all = read_f32s(&mut pos, buckets * h1 * in_dim)?;
         let fc1_b_all = read_f32s(&mut pos, buckets * h1)?;
         let fc2_w_all = read_f32s(&mut pos, buckets * h2 * h1)?;
@@ -547,6 +552,7 @@ impl PatternNnue {
             h2,
             buckets,
             global_dim,
+            pairwise,
             tables,
             emb,
             emb_bias,
@@ -756,6 +762,28 @@ impl PatternNnue {
         count
     }
 
+    /// Branchless gather of positive pairwise products `clamp(lo[i],0,1) *
+    /// clamp(hi[i],0,1)` quantized to `0..=1024`: `((v0 * v1) + 128) >> 8`.
+    #[inline(always)]
+    fn gather_pairwise_chunk(
+        lo: &[i16],
+        hi: &[i16],
+        base: usize,
+        idx: &mut [u16; 65],
+        val: &mut [i16; 65],
+    ) -> usize {
+        let mut count = 0usize;
+        for (i, (&a, &b)) in lo.iter().zip(hi).enumerate() {
+            let v0 = i32::from(a.clamp(0, QA_I16));
+            let v1 = i32::from(b.clamp(0, QA_I16));
+            let prod = (v0 * v1 + SCRELU_ROUND) >> SCRELU_SHIFT;
+            idx[count] = (base + i) as u16;
+            val[count] = prod as i16;
+            count += usize::from(prod > 0);
+        }
+        count
+    }
+
     #[inline(always)]
     fn bucket(&self, discs: u8) -> usize {
         let d = usize::from(discs.saturating_sub(4));
@@ -790,9 +818,16 @@ impl PatternNnue {
 
         let mut idx = [0u16; 65];
         let mut val = [0i16; 65];
-        for (half_base, slice) in [(0usize, first), (w, second)] {
-            for (block, chunk) in slice.chunks(64).enumerate() {
-                let count = Self::gather_chunk(chunk, half_base + block * 64, &mut idx, &mut val);
+        let gbase = if self.pairwise {
+            let hw = w / 2;
+            for (half_base, slice) in [(0usize, first), (hw, second)] {
+                let count = Self::gather_pairwise_chunk(
+                    &slice[..hw],
+                    &slice[hw..],
+                    half_base,
+                    &mut idx,
+                    &mut val,
+                );
                 for k in 0..count {
                     let xv = val[k];
                     let ix = idx[k] as usize;
@@ -803,10 +838,27 @@ impl PatternNnue {
                     }
                 }
             }
-        }
+            w
+        } else {
+            for (half_base, slice) in [(0usize, first), (w, second)] {
+                for (block, chunk) in slice.chunks(64).enumerate() {
+                    let count =
+                        Self::gather_chunk(chunk, half_base + block * 64, &mut idx, &mut val);
+                    for k in 0..count {
+                        let xv = val[k];
+                        let ix = idx[k] as usize;
+                        skip_i32 += i32::from(xv) * i32::from(sw[ix]);
+                        let row = &rows1[ix];
+                        for j in 0..H1 {
+                            h[j] += i32::from(xv) * i32::from(row[j]);
+                        }
+                    }
+                }
+            }
+            2 * w
+        };
         if self.global_dim == GLOBAL_DIM_V2 {
             let g = global_features_i16(frame.me, frame.opp);
-            let gbase = 2 * w;
             for (i, &xv) in g.iter().enumerate() {
                 if xv == 0 {
                     continue;
@@ -878,9 +930,16 @@ impl PatternNnue {
         let mut skip_i32 = 0i32;
         let mut idx = [0u16; 65];
         let mut val = [0i16; 65];
-        for (half_base, slice) in [(0usize, first), (w, second)] {
-            for (block, chunk) in slice.chunks(64).enumerate() {
-                let count = Self::gather_chunk(chunk, half_base + block * 64, &mut idx, &mut val);
+        let gbase = if self.pairwise {
+            let hw = w / 2;
+            for (half_base, slice) in [(0usize, first), (hw, second)] {
+                let count = Self::gather_pairwise_chunk(
+                    &slice[..hw],
+                    &slice[hw..],
+                    half_base,
+                    &mut idx,
+                    &mut val,
+                );
                 for k in 0..count {
                     let xv = i32::from(val[k]);
                     let ix = idx[k] as usize;
@@ -891,10 +950,27 @@ impl PatternNnue {
                     }
                 }
             }
-        }
+            w
+        } else {
+            for (half_base, slice) in [(0usize, first), (w, second)] {
+                for (block, chunk) in slice.chunks(64).enumerate() {
+                    let count =
+                        Self::gather_chunk(chunk, half_base + block * 64, &mut idx, &mut val);
+                    for k in 0..count {
+                        let xv = i32::from(val[k]);
+                        let ix = idx[k] as usize;
+                        skip_i32 += xv * i32::from(head.skip_w[ix]);
+                        let row = &head.fc1_w[ix * nh1..(ix + 1) * nh1];
+                        for j in 0..nh1 {
+                            h[j] += xv * i32::from(row[j]);
+                        }
+                    }
+                }
+            }
+            2 * w
+        };
         if self.global_dim == GLOBAL_DIM_V2 {
             let g = global_features_i16(frame.me, frame.opp);
-            let gbase = 2 * w;
             for (i, &xv) in g.iter().enumerate() {
                 if xv == 0 {
                     continue;
@@ -942,9 +1018,16 @@ impl PatternNnue {
         h[..nh1].copy_from_slice(&head.fc1_b[..nh1]);
         let mut idx = [0u16; 65];
         let mut val = [0i16; 65];
-        for (half_base, slice) in [(0usize, first), (w, second)] {
-            for (block, chunk) in slice.chunks(64).enumerate() {
-                let count = Self::gather_chunk(chunk, half_base + block * 64, &mut idx, &mut val);
+        let gbase = if self.pairwise {
+            let hw = w / 2;
+            for (half_base, slice) in [(0usize, first), (hw, second)] {
+                let count = Self::gather_pairwise_chunk(
+                    &slice[..hw],
+                    &slice[hw..],
+                    half_base,
+                    &mut idx,
+                    &mut val,
+                );
                 for k in 0..count {
                     let xv = i32::from(val[k]);
                     let ix = idx[k] as usize;
@@ -954,10 +1037,26 @@ impl PatternNnue {
                     }
                 }
             }
-        }
+            w
+        } else {
+            for (half_base, slice) in [(0usize, first), (w, second)] {
+                for (block, chunk) in slice.chunks(64).enumerate() {
+                    let count =
+                        Self::gather_chunk(chunk, half_base + block * 64, &mut idx, &mut val);
+                    for k in 0..count {
+                        let xv = i32::from(val[k]);
+                        let ix = idx[k] as usize;
+                        let row = &head.fc1_w[ix * nh1..(ix + 1) * nh1];
+                        for j in 0..nh1 {
+                            h[j] += xv * i32::from(row[j]);
+                        }
+                    }
+                }
+            }
+            2 * w
+        };
         if self.global_dim == GLOBAL_DIM_V2 {
             let g = global_features_i16(frame.me, frame.opp);
-            let gbase = 2 * w;
             for (i, &xv) in g.iter().enumerate() {
                 if xv == 0 {
                     continue;

@@ -302,8 +302,11 @@ class PatternNnue(nn.Module):
         buckets: int = N_BUCKETS,
         pat_set: int = 0,
         global_dim: int = 0,
+        pairwise: bool = False,
     ):
         super().__init__()
+        if pairwise and width % 2 != 0:
+            raise ValueError(f"pairwise requires even width, got {width}")
         inst_sq, inst_grp, canon, group_offsets, total_features = build_pattern_tables(
             pat_set
         )
@@ -313,6 +316,7 @@ class PatternNnue(nn.Module):
         self.buckets = buckets
         self.pat_set = pat_set
         self.global_dim = global_dim
+        self.pairwise = pairwise
         self.n_pats = len(inst_sq)
         self.total_features = total_features
         self.group_offsets = group_offsets
@@ -329,7 +333,8 @@ class PatternNnue(nn.Module):
         nn.init.normal_(self.emb.weight, std=0.05)
         self.emb_bias = nn.Parameter(torch.zeros(width))
 
-        in_dim = 2 * width + global_dim
+        act_dim = width if pairwise else 2 * width
+        in_dim = act_dim + global_dim
         self.fc1_w = nn.Parameter(torch.empty(buckets, h1, in_dim))
         self.fc1_b = nn.Parameter(torch.zeros(buckets, h1))
         self.fc2_w = nn.Parameter(torch.empty(buckets, h2, h1))
@@ -396,9 +401,16 @@ class PatternNnue(nn.Module):
         idx_me, idx_opp = self.extract_patterns(me, opp)
         w = self._quant_emb_weight(fake_quant)
         b_emb = self._quant_emb_bias(fake_quant)
-        acc_me = F.embedding_bag(idx_me, w, mode="sum") + b_emb
-        acc_opp = F.embedding_bag(idx_opp, w, mode="sum") + b_emb
-        x = torch.cat((acc_me, acc_opp), dim=1).clamp(0.0, 1.0).square()  # (B, 2W)
+        acc_me = (F.embedding_bag(idx_me, w, mode="sum") + b_emb).clamp(0.0, 1.0)
+        acc_opp = (F.embedding_bag(idx_opp, w, mode="sum") + b_emb).clamp(0.0, 1.0)
+        if self.pairwise:
+            hw = self.width // 2
+            x = torch.cat(
+                (acc_me[:, :hw] * acc_me[:, hw:], acc_opp[:, :hw] * acc_opp[:, hw:]),
+                dim=1,
+            )
+        else:
+            x = torch.cat((acc_me.square(), acc_opp.square()), dim=1)
         if self.global_dim == GLOBAL_DIM_V2:
             if me_u64 is None or opp_u64 is None:
                 me_u64 = ((me > 0.5).long() << self.bit_shifts).sum(dim=1)
@@ -446,9 +458,10 @@ def export_pnn1(model: PatternNnue, path: Path) -> dict:
             np.int8
         )
 
-    is_v2 = model.pat_set != 0 or model.global_dim != 0
+    is_v2 = model.pat_set != 0 or model.global_dim != 0 or model.pairwise
     with open(path, "wb") as f:
         if is_v2:
+            flags = 2 if model.pairwise else 0
             f.write(
                 struct.pack(
                     "<4sHHHHHHHHI",
@@ -460,7 +473,7 @@ def export_pnn1(model: PatternNnue, path: Path) -> dict:
                     model.buckets,
                     model.pat_set,
                     model.global_dim,
-                    0,  # flags: no legacy policy head
+                    flags,
                     model.total_features,
                 )
             )
@@ -907,8 +920,9 @@ def train_supervised(args):
 
     pat_set = getattr(args, "pat_set", 0)
     global_dim = GLOBAL_DIM_V2 if getattr(args, "global_feats", False) else 0
+    pairwise = getattr(args, "pairwise", False)
     model = PatternNnue(
-        args.width, args.h1, args.h2, args.buckets, pat_set, global_dim
+        args.width, args.h1, args.h2, args.buckets, pat_set, global_dim, pairwise
     ).to(device)
     if args.init:
         ckpt = torch.load(args.init, map_location=device, weights_only=True)
@@ -919,7 +933,7 @@ def train_supervised(args):
     print(
         f"PatternNnue(pat_set={pat_set}, n_pats={model.n_pats}, "
         f"feats={model.total_features:,}, global={global_dim}, "
-        f"width={args.width}, h1={args.h1}, h2={args.h2}, "
+        f"pairwise={pairwise}, width={args.width}, h1={args.h1}, h2={args.h2}, "
         f"buckets={args.buckets}) params={n_params:,} target={args.target} "
         f"loss={args.loss} lam={args.lam} teacher_frac={args.teacher_frac}",
         flush=True,
@@ -1071,6 +1085,7 @@ def train_supervised(args):
                             buckets=args.buckets,
                             pat_set=pat_set,
                             global_dim=global_dim,
+                            pairwise=pairwise,
                             target=args.target,
                         ),
                         metrics=row,
@@ -1087,7 +1102,8 @@ def train_supervised(args):
                     architecture=(
                         f"PatternNnue({model.n_pats} pats, "
                         f"{model.total_features} states, "
-                        f"global={global_dim}, W={args.width}, "
+                        f"global={global_dim}, "
+                        f"{'pairwise, ' if pairwise else ''}W={args.width}, "
                         f"H1={args.h1}, H2={args.h2}, {args.buckets} buckets)"
                     ),
                     format=info["fmt"],
@@ -1231,6 +1247,7 @@ def run_loop(args):
             buckets=args.buckets,
             pat_set=args.pat_set,
             global_feats=args.global_feats,
+            pairwise=args.pairwise,
             steps=args.steps,
             batch=args.batch,
             lr=args.lr,
@@ -1355,6 +1372,7 @@ def main():
     tr.add_argument("--buckets", type=int, default=N_BUCKETS)
     tr.add_argument("--pat-set", type=int, default=0, choices=(0, 1))
     tr.add_argument("--global-feats", action="store_true")
+    tr.add_argument("--pairwise", action="store_true")
     tr.add_argument("--steps", type=int, default=30000)
     tr.add_argument("--batch", type=int, default=4096)
     tr.add_argument("--lr", type=float, default=1.5e-3)
@@ -1401,6 +1419,7 @@ def main():
     lo.add_argument("--buckets", type=int, default=N_BUCKETS)
     lo.add_argument("--pat-set", type=int, default=0, choices=(0, 1))
     lo.add_argument("--global-feats", action="store_true")
+    lo.add_argument("--pairwise", action="store_true")
     lo.add_argument("--steps", type=int, default=30000)
     lo.add_argument("--batch", type=int, default=4096)
     lo.add_argument("--lr", type=float, default=6e-4)

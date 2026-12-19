@@ -192,17 +192,20 @@ fn a_timed_search_returns_in_time_with_a_legal_move() {
     }
 }
 
-fn build_synthetic_pnn2(pat_set: u16, global_dim: u16) -> Vec<u8> {
+fn build_synthetic_pnn2(pat_set: u16, global_dim: u16, pairwise: bool) -> Vec<u8> {
     let width = 32usize;
     let h1 = 32usize;
     let h2 = 32usize;
     let buckets = 8usize;
     let (n_groups, total_features) =
         if pat_set == 0 { (11usize, 61_389usize) } else { (12, 143_766) };
-    let in_dim = 2 * width + usize::from(global_dim);
+    let act_dim = if pairwise { width } else { 2 * width };
+    let in_dim = act_dim + usize::from(global_dim);
+    let flags = if pairwise { 2u16 } else { 0u16 };
     let mut out = Vec::new();
     out.extend_from_slice(b"PNN2");
-    for v in [2u16, width as u16, h1 as u16, h2 as u16, buckets as u16, pat_set, global_dim, 0u16] {
+    for v in [2u16, width as u16, h1 as u16, h2 as u16, buckets as u16, pat_set, global_dim, flags]
+    {
         out.extend_from_slice(&v.to_le_bytes());
     }
     out.extend_from_slice(&(total_features as u32).to_le_bytes());
@@ -260,8 +263,8 @@ fn transpose_bb(mut x: u64) -> u64 {
 
 #[test]
 fn pnn2_incremental_parity_and_d4_invariance() {
-    for pat_set in [0u16, 1u16] {
-        let bytes = build_synthetic_pnn2(pat_set, 16);
+    for (pat_set, pairwise) in [(0u16, false), (1u16, false), (1u16, true)] {
+        let bytes = build_synthetic_pnn2(pat_set, 16, pairwise);
         let net = Nnue::load(&bytes).unwrap();
         let mut st = net.new_stack(130);
         let mut ref_st = net.new_stack(2);
