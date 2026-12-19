@@ -1,0 +1,31 @@
+name: Save the build caches
+description: >-
+  Saves what ./.github/actions/setup restored, if the build inputs changed.
+  Run it after the build and before the tests, so that a failed test does
+  not lose the build.
+
+runs:
+  using: composite
+  steps:
+    # Bazel sets the time of each cache entry that it reads. An entry older
+    # than the start of the job was of no use to this build.
+    - if: env.BAZEL_CACHE_HIT != 'true'
+      shell: bash
+      run: find ~/.cache/bazel-disk -type f ! -newer "$RUNNER_TEMP/cache-start" -delete
+
+    - if: env.BAZEL_CACHE_HIT != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/bazel-disk
+        key: ${{ env.BAZEL_CACHE_KEY }}
+
+    - if: env.CARGO_CACHE_KEY != '' && env.CARGO_CACHE_HIT != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          ~/.rustup/toolchains/${{ env.REVERSI_NIGHTLY }}-*
+          ~/.rustup/update-hashes/${{ env.REVERSI_NIGHTLY }}-*
+          .cargo-target/wasm-threads
+        key: ${{ env.CARGO_CACHE_KEY }}

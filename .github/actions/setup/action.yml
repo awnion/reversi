@@ -1,0 +1,83 @@
+name: Set up the build
+description: >-
+  Bazel with its caches and, for the WASM bots, Bun and the pinned nightly
+  Rust. Follow the build with ./.github/actions/save-caches.
+
+# How the caches work. A cache key ends with a hash of the build inputs, and
+# `restore-keys` falls back to the newest cache with the same prefix. GitHub
+# looks in the caches of the pull request first, then in those of `main`. So
+# the first run of a pull request starts from the last build of `main`, and
+# each later run starts from the last build of the pull request. A run saves
+# a new cache only when its inputs differ from every cache there is.
+
+inputs:
+  cache:
+    description: >-
+      Name of the Bazel action cache. Jobs that build the same targets use
+      the same name.
+    required: true
+  wasm:
+    description: Also set up what tools/build_wasm.sh needs.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: bazel-contrib/setup-bazel@0.19.2
+      with:
+        bazelisk-cache: true
+        repository-cache: true
+        bazelrc: build --disk_cache=~/.cache/bazel-disk
+
+    - id: bazel
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/bazel-disk
+        key: >-
+          bazel-disk-${{ inputs.cache }}-${{ runner.os }}-${{
+          hashFiles('.bazelrc', '.bazelversion', '**/BUILD.bazel',
+          'MODULE.bazel', 'MODULE.bazel.lock', 'Cargo.toml', 'Cargo.lock',
+          'rust/**', 'tools/**', 'weights/**') }}
+        restore-keys: bazel-disk-${{ inputs.cache }}-${{ runner.os }}-
+
+    # save-caches drops the cache entries that are older than this file.
+    - shell: bash
+      run: |
+        mkdir -p ~/.cache/bazel-disk
+        touch "$RUNNER_TEMP/cache-start"
+        echo "BAZEL_CACHE_KEY=${{ steps.bazel.outputs.cache-primary-key }}" >> "$GITHUB_ENV"
+        echo "BAZEL_CACHE_HIT=${{ steps.bazel.outputs.cache-hit }}" >> "$GITHUB_ENV"
+
+    - if: inputs.wasm == 'true'
+      uses: oven-sh/setup-bun@v2
+
+    - if: inputs.wasm == 'true'
+      shell: bash
+      run: bun install --frozen-lockfile
+
+    # The threaded WASM bots are built by cargo with a pinned nightly, which
+    # also rebuilds the standard library. The toolchain and the crate sources
+    # are in the cache with the build: cargo compares file times, and a new
+    # download would make every crate look changed.
+    - if: inputs.wasm == 'true'
+      id: cargo
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          ~/.rustup/toolchains/${{ env.REVERSI_NIGHTLY }}-*
+          ~/.rustup/update-hashes/${{ env.REVERSI_NIGHTLY }}-*
+          .cargo-target/wasm-threads
+        key: >-
+          cargo-wasm-threads-${{ runner.os }}-${{ env.REVERSI_NIGHTLY }}-${{
+          hashFiles('Cargo.lock', 'tools/build_wasm.sh') }}
+        restore-keys: cargo-wasm-threads-${{ runner.os }}-${{ env.REVERSI_NIGHTLY }}-
+
+    - if: inputs.wasm == 'true'
+      shell: bash
+      run: |
+        rustup toolchain install "$REVERSI_NIGHTLY" --profile minimal \
+          --component rust-src --target wasm32-unknown-unknown
+        echo "CARGO_CACHE_KEY=${{ steps.cargo.outputs.cache-primary-key }}" >> "$GITHUB_ENV"
+        echo "CARGO_CACHE_HIT=${{ steps.cargo.outputs.cache-hit }}" >> "$GITHUB_ENV"
