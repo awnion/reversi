@@ -156,23 +156,34 @@ test('network bots say when they were trained and their loss', async ({
   ).toContainText(/\d{4}, loss \d\.\d\d/);
 });
 
-test('Gladiator0 is offered between Minimax and ZeroRev', async ({ page }) => {
+test('the player list shows the active networks with consistent sizes', async ({
+  page,
+}) => {
   await page.goto('/');
-  const bots = page.locator('#player-black .option[data-bot]');
-  const ids = await bots.evaluateAll((options) =>
-    options.map((option) => option.getAttribute('data-bot')),
-  );
-  // The March 2026 prototype network is kept in the repository only.
-  expect(ids).not.toContain('alphazero');
-  expect(ids.indexOf('gladiator0')).toBe(ids.indexOf('minimax') + 1);
-  expect(ids.indexOf('zerorev')).toBe(ids.indexOf('gladiator0') + 1);
   await expect(
-    page.locator('#player-black .option[data-bot="gladiator0"]'),
-  ).toContainText('Gladiator0');
-  await expect(
-    page.locator('#player-black .option-detail[data-bot="gladiator0"]'),
-  ).toContainText(/\d{4}, loss \d\.\d\d/);
+    page.locator('#player-black .option[data-bot] .option-name'),
+  ).toHaveText([
+    'Greedy',
+    'Minimax',
+    'ZeroRev 4×32',
+    'ZeroRev 6×48',
+    'NueRev',
+    'Int8Rev',
+  ]);
 });
+
+for (const id of ['nuerev', 'int8rev']) {
+  test(`${id} plays a legal move through the worker`, async ({ page }) => {
+    await page.goto('/');
+    await page.locator(`#player-black .option[data-bot="${id}"]`).click();
+    await expect(
+      page.locator(`#player-black .option-detail[data-bot="${id}"]`),
+    ).toContainText(/\d{4}, loss \d\.\d\d/);
+    await page.locator('#play-button').click();
+    await expect(page.locator('.rv-disc')).toHaveCount(5);
+    await expect(page.locator('#state-white')).toHaveText('to move');
+  });
+}
 
 test('time per move: presets or a custom value, all in seconds', async ({
   page,

@@ -1,0 +1,22 @@
+{
+  "run": "int8rev",
+  "date": "2026-12-19",
+  "time": "2026-12-19T06:19:44.958768+00:00",
+  "step": 46500,
+  "loss": 1.4101393222808838,
+  "backend": "torch",
+  "teacher": "zerorev6x48",
+  "teacher_step": 3044220,
+  "selection": "minimum validation KL + MSE",
+  "validation": {
+    "step": 46500,
+    "seconds": 383.09,
+    "loss": 1.4101393222808838,
+    "kl": 0.5736470222473145,
+    "mse": 0.3648069500923157,
+    "top1": 0.619873046875,
+    "score": 0.9384539723396301
+  },
+  "architecture": "4x32 QAT, dequantized weights, uint8 input hooks (range 0..1 for stem, 0..8 otherwise)",
+  "format": "REVS v1 float32"
+}

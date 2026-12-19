@@ -196,3 +196,37 @@ fn exported_champions_load() {
         assert!((-1.0..=1.0).contains(&value), "{name}: value = {value}");
     }
 }
+
+// PyTorch eval() outputs from the two best.pt checkpoints, including QAT hooks.
+#[test]
+fn students_match_torch_opening() {
+    use reversi_nn::net::Int8Rev;
+    use reversi_nn::net::NueRev;
+    let mut planes = [0.; 256];
+    for i in [28, 35] {
+        planes[i] = 1.;
+    }
+    for i in [27, 36] {
+        planes[64 + i] = 1.;
+    }
+    let legal = [19, 26, 37, 44];
+    for i in legal {
+        planes[128 + i] = 1.;
+    }
+    planes[192..].fill(4. / 64.);
+    let nue = NueRev::load(include_bytes!("../../../weights/nuerev/champion.bin")).unwrap();
+    let quant = Int8Rev::load(include_bytes!("../../../weights/int8rev/champion.bin")).unwrap();
+    for ((p, v), expected, value) in [
+        (
+            nue.forward((1 << 28) | (1 << 35), (1 << 27) | (1 << 36)),
+            [0.02028012, 0.01980097, 0.01910834, 0.01885146],
+            0.1676381,
+        ),
+        (quant.forward(&planes), [0.003374025, 0.003224993, 0.00406935, 0.003339349], 0.17834069),
+    ] {
+        assert!((v - value).abs() < 1e-5, "value {v} vs {value}");
+        for (sq, target) in legal.into_iter().zip(expected) {
+            assert!((p[sq] - target).abs() < 1e-5, "policy at {sq}: {} vs {target}", p[sq]);
+        }
+    }
+}

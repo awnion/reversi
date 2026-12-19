@@ -43,6 +43,8 @@ export interface NetworkBotMeta {
   run: string;
   /** Day the champion won its tournament, `YYYY-MM-DD`. */
   trainedOn: string;
+  /** Moment it was promoted, ISO 8601 with offset, when recorded. */
+  trainedAt?: string | undefined;
   /** Training loss when it was promoted. */
   loss: number | null;
   /** Share of tournament points it scored, 0..1. */

@@ -31,6 +31,8 @@ rust_test(
     compile_data = [
         "//weights:alphazero/champion.bin",
         "//weights:zerorev/champion.bin",
+        "//weights:nuerev/champion.bin",
+        "//weights:int8rev/champion.bin",
     ],
     deps = [":nn_test_utils"],
 )

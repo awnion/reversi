@@ -347,3 +347,7 @@ impl AlphaZeroNet {
         }
     }
 }
+
+mod students;
+pub use students::Int8Rev;
+pub use students::NueRev;

@@ -6,6 +6,7 @@ import {
   createInitialState,
   type Disc,
   type GameState,
+  type NetworkBotMeta,
   parseState,
   serializeState,
 } from '@reversi/core';
@@ -29,14 +30,15 @@ const ANALYSIS_THREADS = Math.max(1, Math.floor(BOT_THREADS / 2));
 /** Bots whose search uses every thread it is given. */
 const THREADED_BOTS: ReadonlySet<string> = new Set([
   'minimax',
-  'gladiator0',
+  'nuerev',
+  'int8rev',
   'zerorev',
   'zerorev6x48',
 ]);
 
 const pool = new BotWorkerPool(BOT_THREADS);
 
-type BotId = 'greedy' | 'minimax' | 'gladiator0' | 'zerorev' | 'zerorev6x48';
+type BotId = 'greedy' | WorkerBotId;
 
 /**
  * The bots a side can be handed to. A side without a bot is played by hand.
@@ -66,27 +68,20 @@ const BOTS: {
     timed: true,
     player: createWorkerBot(pool, 'minimax', 'Minimax'),
   },
-  {
-    id: 'gladiator0',
-    name: 'Gladiator0',
+  ...(
+    [
+      ['zerorev', 'ZeroRev 4×32'],
+      ['zerorev6x48', 'ZeroRev 6×48'],
+      ['nuerev', 'NueRev'],
+      ['int8rev', 'Int8Rev'],
+    ] as const
+  ).map(([id, name]) => ({
+    id,
+    name,
     detail: '',
     timed: true,
-    player: createWorkerBot(pool, 'gladiator0', 'Gladiator0'),
-  },
-  {
-    id: 'zerorev',
-    name: 'ZeroRev',
-    detail: '',
-    timed: true,
-    player: createWorkerBot(pool, 'zerorev', 'ZeroRev'),
-  },
-  {
-    id: 'zerorev6x48',
-    name: 'ZeroRev6x48',
-    detail: '',
-    timed: true,
-    player: createWorkerBot(pool, 'zerorev6x48', 'ZeroRev6x48'),
-  },
+    player: createWorkerBot(pool, id, name),
+  })),
 ];
 
 const SIDES: Disc[] = ['black', 'white'];
@@ -985,6 +980,19 @@ function shortDate(isoDay: string): string {
   });
 }
 
+/** Day and local time of a promotion, or just the day if no time was recorded. */
+function trainedWhen(meta: NetworkBotMeta): string {
+  const date = meta.trainedAt ? new Date(meta.trainedAt) : null;
+  if (!date || Number.isNaN(date.getTime())) return shortDate(meta.trainedOn);
+  return date.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 // The network bots describe their weights once the WASM is loaded.
 pool.ready
   .then((metas) => {
@@ -1005,7 +1013,7 @@ pool.ready
       for (const option of document.querySelectorAll<HTMLElement>(
         `.option[data-bot="${bot}"]`,
       )) {
-        option.title = `${shortDate(meta.trainedOn)}${loss}. Run ${meta.run}${winRate}. Built ${meta.buildDate}.`;
+        option.title = `${trainedWhen(meta)}${loss}. Run ${meta.run}${winRate}. Built ${meta.buildDate}.`;
       }
     }
   })

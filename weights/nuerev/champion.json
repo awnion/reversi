@@ -1,0 +1,22 @@
+{
+  "run": "nuerev",
+  "date": "2026-12-19",
+  "time": "2026-12-19T06:15:08.936462+00:00",
+  "step": 50000,
+  "loss": 1.5487333536148071,
+  "backend": "torch",
+  "teacher": "zerorev6x48",
+  "teacher_step": 3044220,
+  "selection": "minimum validation KL + MSE",
+  "validation": {
+    "step": 50000,
+    "seconds": 107.29,
+    "loss": 1.5487333536148071,
+    "kl": 0.6878539323806763,
+    "mse": 0.39186403155326843,
+    "top1": 0.56201171875,
+    "score": 1.0797179639339447
+  },
+  "architecture": "dual accumulator 128x256, squared clipped ReLU, 512x64, policy and value",
+  "format": "REVS v1 float32"
+}

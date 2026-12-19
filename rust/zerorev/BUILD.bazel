@@ -7,6 +7,10 @@ rust_shared_library(
     name = "zerorev_cdylib",
     srcs = glob(["src/**/*.rs"]),
     compile_data = [
+        "//weights:nuerev/champion.bin",
+        "//weights:nuerev/champion.json",
+        "//weights:int8rev/champion.bin",
+        "//weights:int8rev/champion.json",
         "//weights:zerorev/champion.bin",
         "//weights:zerorev/champion.json",
         "//weights:gladiator0/gladiator0.bin",

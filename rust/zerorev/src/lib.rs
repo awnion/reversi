@@ -5,6 +5,8 @@ use reversi_mcts::batch::ENDGAME_SOLVE_EMPTIES;
 use reversi_mcts::endgame::solve;
 use reversi_minimax::board::Board;
 use reversi_nn::AlphaZeroNet;
+use reversi_nn::net::Int8Rev;
+use reversi_nn::net::NueRev;
 use wasm_bindgen::prelude::*;
 
 static CHAMPION_WEIGHTS: &[u8] = include_bytes!("../../../weights/zerorev/champion.bin");
@@ -28,10 +30,18 @@ static ZEROREV6X48_WEIGHTS: &[u8] = include_bytes!("../../../weights/zerorev6x48
 static ZEROREV6X48_META: &str = include_str!("../../../weights/zerorev6x48/champion.json");
 
 /// The embedded network called `network`: `"gladiator0"`, `"ramo0"`,
-/// `"zerorev6x48"`, or the champion for any other name. Returns its weights
+/// `"nuerev"`, `"int8rev"`, `"zerorev6x48"`, or the champion for any other name. Returns its weights
 /// and the facts about them.
 fn network(network: &str) -> (&'static [u8], &'static str) {
     match network {
+        "nuerev" => (
+            include_bytes!("../../../weights/nuerev/champion.bin"),
+            include_str!("../../../weights/nuerev/champion.json"),
+        ),
+        "int8rev" => (
+            include_bytes!("../../../weights/int8rev/champion.bin"),
+            include_str!("../../../weights/int8rev/champion.json"),
+        ),
         "gladiator0" => (GLADIATOR0_WEIGHTS, GLADIATOR0_META),
         "ramo0" => (RAMO0_WEIGHTS, RAMO0_META),
         "zerorev6x48" => (ZEROREV6X48_WEIGHTS, ZEROREV6X48_META),
@@ -48,39 +58,61 @@ pub fn meta(network: &str) -> String {
     format!(r#"{{"build_date":"{build_date}","champion":{}}}"#, meta.trim())
 }
 
-struct NnEval {
-    net: AlphaZeroNet,
+enum NnEval {
+    Residual(AlphaZeroNet),
+    Int8(Int8Rev),
+    Nue(NueRev),
 }
 
 impl EvalFn for NnEval {
     fn evaluate(&self, board: Board, is_black: bool, legal: u64) -> ([f32; 64], f32) {
-        let my_bits = if is_black { board.black } else { board.white };
-        let opp_bits = if is_black { board.white } else { board.black };
-        let mut planes = [0.0f32; 4 * 64];
-        for i in 0..64usize {
-            if (my_bits >> i) & 1 == 1 {
-                planes[i] = 1.0;
-            }
-            if (opp_bits >> i) & 1 == 1 {
-                planes[64 + i] = 1.0;
-            }
-            if (legal >> i) & 1 == 1 {
-                planes[128 + i] = 1.0;
-            }
-        }
-        let phase = (board.black | board.white).count_ones() as f32 / 64.0;
-        planes[192..].fill(phase);
-        self.net.forward(&planes)
+        let planes = || {
+            let mut input = [0.; reversi_mcts::PLANES_LEN];
+            reversi_mcts::write_position_planes(board, is_black, legal, &mut input);
+            input
+        };
+        let (mut policy, value) = match self {
+            Self::Residual(net) => return net.forward(&planes()),
+            Self::Int8(net) => net.forward(&planes()),
+            Self::Nue(net) if is_black => net.forward(board.black, board.white),
+            Self::Nue(net) => net.forward(board.white, board.black),
+        };
+        // The students were trained with the illegal moves masked out of the
+        // softmax and put most of the mass there; renormalise over the legal
+        // moves, or the search would see priors summing to a few percent.
+        mask_policy(&mut policy, legal);
+        (policy, value)
     }
 }
 
-fn make_eval(weights: &[u8]) -> Box<dyn EvalFn + Sync> {
-    // The weights are embedded at build time, so a load failure is a build
-    // defect. Fail loudly: silently falling back to another evaluator once hid
-    // a format mismatch and the bot never used its network.
-    let net = AlphaZeroNet::load(weights)
-        .unwrap_or_else(|err| panic!("embedded network weights failed to load: {err}"));
-    Box::new(NnEval { net })
+/// Zero the illegal moves and rescale the rest to sum to one (uniform if
+/// nothing is left).
+fn mask_policy(policy: &mut [f32; 64], legal: u64) {
+    let mut sum = 0.;
+    for (i, p) in policy.iter_mut().enumerate() {
+        if (legal >> i) & 1 == 0 {
+            *p = 0.;
+        }
+        sum += *p;
+    }
+    let n = legal.count_ones() as f32;
+    for (i, p) in policy.iter_mut().enumerate() {
+        if (legal >> i) & 1 != 0 {
+            *p = if sum > 0. { *p / sum } else { 1. / n };
+        }
+    }
+}
+
+/// Use the same embedded evaluator in the native arena and browser.
+pub fn make_eval(name: &str) -> Box<dyn EvalFn + Sync> {
+    let (weights, _) = network(name);
+    let net = match name {
+        "nuerev" => NueRev::load(weights).map(NnEval::Nue),
+        "int8rev" => Int8Rev::load(weights).map(NnEval::Int8),
+        _ => AlphaZeroNet::load(weights).map(NnEval::Residual),
+    }
+    .unwrap_or_else(|err| panic!("failed to load {name}: {err}"));
+    Box::new(net)
 }
 
 /// When to stop a timed search.
@@ -182,9 +214,8 @@ impl ZeroRevBot {
     /// other name.
     #[wasm_bindgen(constructor)]
     pub fn new(network: &str) -> ZeroRevBot {
-        let (weights, _) = self::network(network);
         ZeroRevBot {
-            eval: make_eval(weights),
+            eval: make_eval(network),
             last_simulations: std::cell::Cell::new(0),
             last_value: std::cell::Cell::new(0.0),
             analysis: std::cell::RefCell::new(None),

@@ -9,7 +9,8 @@ import type {
 import type { WorkerBotId } from './workerBot';
 
 let minimax: BotPlayer;
-let gladiator0: BotPlayer & { meta: NetworkBotMeta };
+let int8rev: BotPlayer & { meta: NetworkBotMeta };
+let nuerev: BotPlayer & { meta: NetworkBotMeta };
 let zerorev: BotPlayer & { meta: NetworkBotMeta };
 let zerorev6x48: BotPlayer & { meta: NetworkBotMeta };
 
@@ -18,10 +19,11 @@ const threads = Number(self.name) || 1;
 
 void (async () => {
   try {
-    [minimax, gladiator0, zerorev, zerorev6x48] = await Promise.all([
+    [minimax, int8rev, nuerev, zerorev, zerorev6x48] = await Promise.all([
       createMinimaxBot('Minimax', { threads }),
       // Same engine as ZeroRev, other weights; they share its threads.
-      createZeroRevBot(undefined, { threads, network: 'gladiator0' }),
+      createZeroRevBot(undefined, { threads, network: 'int8rev' }),
+      createZeroRevBot(undefined, { threads, network: 'nuerev' }),
       createZeroRevBot(undefined, { threads }),
       createZeroRevBot(undefined, { threads, network: 'zerorev6x48' }),
     ]);
@@ -32,7 +34,8 @@ void (async () => {
   }
   self.postMessage({
     type: 'ready',
-    gladiator0: gladiator0.meta,
+    int8rev: int8rev.meta,
+    nuerev: nuerev.meta,
     zerorev: zerorev.meta,
     zerorev6x48: zerorev6x48.meta,
   });
@@ -48,7 +51,7 @@ export type WorkerRequest = {
 
 self.addEventListener('message', async (e: MessageEvent<WorkerRequest>) => {
   const { id, bot, action, state, thinkMs } = e.data;
-  const player = { minimax, gladiator0, zerorev, zerorev6x48 }[bot];
+  const player = { minimax, int8rev, nuerev, zerorev, zerorev6x48 }[bot];
   try {
     if (action === 'chooseMove') {
       const position = await player.chooseMove(state, thinkMs);

@@ -13,8 +13,9 @@ interface WasmMeta {
   champion: {
     run: string;
     date: string;
+    time?: string;
     loss: number | null;
-    win_rate: number | null;
+    win_rate?: number | null;
     backend?: string;
   };
 }
@@ -47,7 +48,9 @@ export type ZeroRevNetwork =
   | 'champion'
   | 'gladiator0'
   | 'ramo0'
-  | 'zerorev6x48';
+  | 'zerorev6x48'
+  | 'nuerev'
+  | 'int8rev';
 
 export interface ZeroRevOptions {
   /** Threads to search on, where the page allows it. Default: one. */
@@ -57,10 +60,12 @@ export interface ZeroRevOptions {
 }
 
 const DEFAULT_NAMES: Record<ZeroRevNetwork, string> = {
-  champion: 'ZeroRev',
+  champion: 'ZeroRev 4×32',
   gladiator0: 'Gladiator0',
   ramo0: 'Ramo0',
-  zerorev6x48: 'ZeroRev6x48',
+  zerorev6x48: 'ZeroRev 6×48',
+  nuerev: 'NueRev',
+  int8rev: 'Int8Rev',
 };
 
 /**
@@ -113,8 +118,9 @@ export async function createZeroRevBot(
       buildDate: m.build_date,
       run: m.champion.run,
       trainedOn: m.champion.date,
+      trainedAt: m.champion.time,
       loss: m.champion.loss,
-      winRate: m.champion.win_rate,
+      winRate: m.champion.win_rate ?? null,
       threads: engine.search_threads(),
     },
 

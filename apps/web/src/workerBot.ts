@@ -9,13 +9,14 @@ import botWorkerUrl from './botWorker.ts?worker&url';
 
 /** Sent by the worker once the WASM bots are loaded. */
 export type BotsReady = {
-  gladiator0: NetworkBotMeta;
+  nuerev: NetworkBotMeta;
+  int8rev: NetworkBotMeta;
   zerorev: NetworkBotMeta;
   zerorev6x48: NetworkBotMeta;
 };
 
 /** The bots the worker runs. */
-export type WorkerBotId = 'minimax' | 'gladiator0' | 'zerorev' | 'zerorev6x48';
+export type WorkerBotId = 'minimax' | keyof BotsReady;
 
 type PendingEntry = {
   resolve: (value: unknown) => void;
@@ -46,7 +47,8 @@ export class BotWorkerPool {
     this.worker.addEventListener('message', (e: MessageEvent) => {
       if (e.data.type === 'ready') {
         resolveReady({
-          gladiator0: e.data.gladiator0 as NetworkBotMeta,
+          nuerev: e.data.nuerev as NetworkBotMeta,
+          int8rev: e.data.int8rev as NetworkBotMeta,
           zerorev: e.data.zerorev as NetworkBotMeta,
           zerorev6x48: e.data.zerorev6x48 as NetworkBotMeta,
         });
