@@ -1,16 +1,14 @@
 {
-  "run": "pnnue-v2-w48",
+  "run": "pnn2-pw-w48-b8",
   "date": "2026-12-19",
-  "time": "2026-12-19T18:06:24+00:00",
-  "step": 20000,
-  "loss": 0.32602,
+  "time": "2026-12-19T21:12:34+00:00",
+  "step": 54000,
+  "loss": 0.31109,
   "validation": {
-    "kl": 1.25217,
-    "mse": 0.32602,
-    "top1": 0.2361,
-    "score": 1.57818
+    "duel_mse": 0.31109,
+    "ab_mse": 0.10218
   },
-  "architecture": "PatternNnue(46 pats, 61389 states, W=48, H1=64, H2=32, 8 buckets)",
-  "format": "PNN1 v1 int8-emb",
-  "size_kb": 3157.1
+  "architecture": "PatternNnue(50 pats, 143766 states, global=16, pairwise, W=48, H1=64, H2=32, 8 buckets)",
+  "format": "PNN2 v2 int8-emb",
+  "size_kb": 6937.3
 }
