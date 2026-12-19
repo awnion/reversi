@@ -51,6 +51,10 @@
     {"name": "Pairwise, width 48", "family": "PNN2", "wld": 93.14, "ns": 342},
     {"name": "Pairwise, width 64, 85 % alpha-beta data", "family": "PNN2", "wld": 93.02, "ns": 393},
     {"name": "Pairwise, width 64, weight decay × 2", "family": "PNN2", "wld": 93.15, "ns": 403},
-    {"name": "Pairwise, width 48, weight decay × 2", "family": "PNN2", "wld": 93.16, "ns": 351}
+    {"name": "Pairwise, width 48, weight decay × 2", "family": "PNN2", "wld": 93.16, "ns": 351},
+    {"name": "Pairwise, width 48, 100 000 steps", "family": "PNN2", "wld": 93.03, "ns": 378},
+    {"name": "Pairwise, width 48, second layer 64", "family": "PNN2", "wld": 93.12, "ns": 426},
+    {"name": "Pairwise, width 48, search share 0.35, weight decay × 2", "family": "PNN2", "wld": 92.97, "ns": 390},
+    {"name": "Pairwise, width 48, squared-error loss", "family": "PNN2", "wld": 93.02, "ns": 371}
   ]
 }

@@ -17,14 +17,17 @@ version by version.
 
 Each version from v0 to v3 is stronger than the version before it. Version
 v2 is the first version that is stronger than the same network with MCTS.
-Version v3.1 has the network that the browser uses. Its results are equal to
-the results of v3: the differences are smaller than the error of the
-measurement.
+Version v3.1 has the second pattern network. Its results are equal to the
+results of v3: the differences are smaller than the error of the
+measurement. Version v4 is the version that the browser uses. It has the
+best result against each MCTS bot.
 
 ![Share of points against each MCTS bot, by version](docs/nnue/charts/scoreboard.svg)
 
 Version v3 gets 90 % of the points against ZeroRev 4×32. Version v3.1 gets
-87 %.
+87 %. Version v4 gets 92 %, and 94 % against ZeroRev 6×48.
+With 500 ms for each move, v4 gets 82 % against ZeroRev 4×32 and 74 % against
+ZeroRev 6×48 (80 games each). More time helps the MCTS bots more.
 Data: [Timed matches](#timed-matches).
 
 ## Games in the browser
@@ -43,6 +46,8 @@ game. Data: [Browser games](#browser-games).
 - Version v3 has a larger network. Its search is slower than v2, but its
   evaluation is more accurate.
 - Version v3.1 has the same search as v3.
+- Version v4 has a faster engine. Its search is two times faster than v3.1,
+  and it is the deepest.
 
 Data: [Timed matches](#timed-matches) and [Micro-benchmarks](#micro-benchmarks).
 
@@ -87,13 +92,15 @@ The tests ran on the training server. Data: [Tests for v4](#tests-for-v4).
 
 - The candidate is the v4 engine with the pairwise network of width 48.
 - Against the v3.1 engine with the v3.1 network, the candidate is stronger
-  in all four conditions.
-- The network alone gives approximately 45 Elo at 100 ms and 35 Elo at
-  500 ms. The first test at 500 ms had 60 games and showed no gain. A
-  second test with 600 games showed the gain.
-- The browser plays with 500 ms or more for each move. The default is
-  1 000 ms. Five PNN2 networks played 600 games each at 500 ms. This
-  network and a variant of it with more weight decay got the best results.
+  in all six conditions. At 1 000 ms, the default time in the browser, the
+  gain is 35 Elo with 1 thread and 42 Elo with 8 threads.
+- The network alone gives approximately 45 Elo at 100 ms, 35 Elo at 500 ms
+  and 25 Elo at 1 000 ms. The gain decreases when the time increases.
+- With 8 threads at 500 ms, the gain of the network alone is 13 Elo in 260
+  games. The interval contains 0.
+- Five PNN2 networks played 600 games each at 500 ms. This network and a
+  variant of it with more weight decay got the best results. The two played
+  300 games each at 1 000 ms, and the results are equal.
 - On a laptop with 8 threads, the candidate got 5.5 of 8 points against the
   v3.1 engine at 100 ms, and 1 of 2 points at 500 ms. It got 8 of 10 points
   against ZeroRev 6×48. These matches are too short to give an interval.
@@ -141,12 +148,14 @@ Data: [Positions with exact results](#positions-with-exact-results).
 
 ### Open points
 
-- The strength of the candidate at 1 000 ms, and at 500 ms with 8 threads
-  in a longer match.
-- The Multi-ProbCut parameters are from an older network. New parameters
-  can make the search of the PNN2 network deeper.
-- The strength of v4 against the MCTS bots. The charts in
-  [Strength](#strength) do not show v4.
+- The gain of the PNN2 network decreases when the search is deeper. The
+  Multi-ProbCut parameters are from an older network. A first calibration
+  with the PNN2 network shows a larger search error in the late game than
+  these parameters assume. A test of new parameters is in progress.
+- A generation loop trains new networks from the games of the candidate. It
+  is in progress.
+- A network with a second layer of 64 has the same result on positions with
+  exact results. Its test at 500 ms is not done.
 
 ## Versions
 
@@ -199,7 +208,7 @@ Data: [Positions with exact results](#positions-with-exact-results).
 
 - The engine is the same as v3. Only the network is different.
 - The network is the second w48 network (`pnnue-v2-w48`). The engine uses
-  only its value output. The browser uses this network.
+  only its value output. The browser used this network before v4.
 - Its error is smaller than the error of the first network: 0.3260 against
   0.3303. After the conversion to 8-bit integers, the error is 0.3268. For
   the first network it was 0.3424.
@@ -262,6 +271,12 @@ Data: [Positions with exact results](#positions-with-exact-results).
 | v3.1 Pattern-NNUE w48, second network | Pattern w48 v2, alpha-beta | 100 | ZeroRev 4×32, MCTS | 200 | 87.0 % | +330 [+272, +408] | 11.9 | 2178 k positions/s |
 | v3.1 Pattern-NNUE w48, second network | Pattern w48 v2, alpha-beta | 100 | ZeroRev 6×48, MCTS | 200 | 86.5 % | +323 [+266, +397] | 11.9 | 2137 k positions/s |
 | v3.1 Pattern-NNUE w48, second network | Pattern w48 v2, alpha-beta | 100 | NueRev v0 network, MCTS | 200 | 71.5 % | +160 [+121, +203] | 11.9 | 1920 k positions/s |
+| v4 PNN2 network, pairwise w48 | PNN2 pairwise w48, alpha-beta | 100 | ZeroRev 4×32, MCTS | 200 | 92.2 % | +430 [+361, +536] | 12.7 | 4736 k positions/s |
+| v4 PNN2 network, pairwise w48 | PNN2 pairwise w48, alpha-beta | 100 | ZeroRev 6×48, MCTS | 200 | 94.0 % | +478 [+401, +607] | 12.6 | 4852 k positions/s |
+| v4 PNN2 network, pairwise w48 | PNN2 pairwise w48, alpha-beta | 100 | NueRev v0 network, MCTS | 200 | 75.8 % | +198 [+154, +249] | 12.6 | 4154 k positions/s |
+| v4 PNN2 network, pairwise w48 | PNN2 pairwise w48, alpha-beta | 500 | ZeroRev 4×32, MCTS | 80 | 81.9 % | +262 [+188, +365] | 15.1 | 4792 k positions/s |
+| v4 PNN2 network, pairwise w48 | PNN2 pairwise w48, alpha-beta | 500 | ZeroRev 6×48, MCTS | 80 | 73.8 % | +180 [+116, +256] | 15.2 | 4937 k positions/s |
+| v4 PNN2 network, pairwise w48 | PNN2 pairwise w48, alpha-beta | 500 | NueRev v0 network, MCTS | 80 | 72.5 % | +168 [+108, +240] | 15.1 | 4450 k positions/s |
 <!-- /auto:matches -->
 
 ### Tests for v4
@@ -331,14 +346,18 @@ Data: [Positions with exact results](#positions-with-exact-results).
 | PNN2 network | 50 patterns, width 64 | v3.1 network, same search | 500 | 1 | 660 | 52.9 % | +20 [+7, +34] | 14.8 | 15.0 |
 | PNN2 network | 50 patterns, width 64, 12 heads | v3.1 network, same search | 500 | 1 | 60 | 52.5 % | +17 [−38, +73] | 14.8 | 15.0 |
 | PNN2 network | Pairwise, width 64 | ZeroRev 6×48, MCTS | 500 | 8 | 12 | 70.8 % | +154 [+8, +392] | 16.1 |  |
+| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 8 | 260 | 51.9 % | +13 [−4, +31] | 16.5 | 16.2 |
 | PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 8 | 72 | 50.7 % | +5 [−29, +39] | 15.9 | 15.9 |
-| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 8 | 60 | 50.0 % | 0 [−33, +33] | 16.4 | 16.1 |
+| PNN2 network | Pairwise, width 48, weight decay × 2 | v3.1 network, same search | 1000 | 1 | 300 | 54.0 % | +28 [+11, +45] | 16.1 | 15.9 |
+| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 1000 | 1 | 300 | 53.3 % | +23 [+9, +37] | 16.1 | 15.9 |
 | Engine and network | v4 engine with 50 patterns, width 64 (PNN2) | v3.1 engine, v3.1 network | 100 | 1 | 200 | 60.8 % | +76 [+45, +108] | 12.5 | 12.0 |
 | Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 100 | 1 | 200 | 58.8 % | +61 [+30, +94] | 12.8 | 11.9 |
 | Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 100 | 8 | 100 | 62.5 % | +89 [+48, +132] | 14.2 | 13.0 |
 | Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 500 | 1 | 40 | 66.2 % | +117 [+47, +199] | 15.2 | 14.2 |
 | Engine and network | v4 engine with 50 patterns, width 64 (PNN2) | v3.1 engine, v3.1 network | 500 | 1 | 40 | 60.0 % | +70 [+12, +133] | 14.9 | 14.0 |
 | Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 500 | 8 | 30 | 61.7 % | +83 [+8, +166] | 16.6 | 15.3 |
+| Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 1000 | 1 | 200 | 55.0 % | +35 [+12, +58] | 16.2 | 15.0 |
+| Engine and network | v4 engine with Pairwise, width 48 (PNN2) | v3.1 engine, v3.1 network | 1000 | 8 | 100 | 56.0 % | +42 [+10, +74] | 17.3 | 15.9 |
 | Network pair | Pairwise, width 48 | 50 patterns, width 64 | 100 | 1 | 200 | 53.2 % | +23 [−2, +47] | 12.8 | 12.4 |
 | Network pair | Pairwise, width 48 | Pairwise, width 64 | 100 | 1 | 200 | 51.7 % | +12 [−17, +42] | 12.9 | 12.6 |
 | Network pair | Pairwise, width 64 | 50 patterns, width 64 | 100 | 1 | 600 | 51.5 % | +10 [−6, +27] | 12.6 | 12.5 |
@@ -370,12 +389,16 @@ with the solver.
 | Pairwise, width 96 | PNN2 | 93.14 % | 541 ns |
 | Pairwise, width 128 | PNN2 | 93.14 % | 571 ns |
 | Pairwise, width 48 | PNN2 | 93.14 % | 342 ns |
+| Pairwise, width 48, second layer 64 | PNN2 | 93.12 % | 426 ns |
 | 50 patterns, width 48, soft target | PNN2 | 93.11 % | 444 ns |
 | Pairwise, width 64, second layer 64 | PNN2 | 93.10 % | 442 ns |
 | 50 patterns, width 64 | PNN2 | 93.05 % | 557 ns |
+| Pairwise, width 48, 100 000 steps | PNN2 | 93.03 % | 378 ns |
 | Pairwise, width 64, 85 % alpha-beta data | PNN2 | 93.02 % | 393 ns |
+| Pairwise, width 48, squared-error loss | PNN2 | 93.02 % | 371 ns |
 | Pairwise, width 64, 80 000 steps | PNN2 | 93.00 % | 379 ns |
 | 50 patterns, width 64, 12 heads | PNN2 | 92.99 % | 492 ns |
+| Pairwise, width 48, search share 0.35, weight decay × 2 | PNN2 | 92.97 % | 390 ns |
 | 50 patterns, width 96 | PNN2 | 92.96 % | 557 ns |
 | 46 patterns, width 48 | PNN2 | 92.94 % | 476 ns |
 | 50 patterns, width 64, second layer 64 | PNN2 | 92.87 % | 525 ns |

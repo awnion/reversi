@@ -77,7 +77,8 @@ VERSION_NOTES = {
     "v1": "fast evaluation",
     "v2": "Multi-ProbCut",
     "v3": "pattern network",
-    "v3.1": "browser network",
+    "v3.1": "second network",
+    "v4": "PNN2 network",
 }
 # (group in experiments.jsonl, name in the table, heading in the chart, note)
 TEST_GROUPS = [
@@ -99,8 +100,8 @@ TEST_GROUPS = [
     ("pair", "Network pair", "", ""),
     ("laptop", "Laptop", "", ""),
 ]
-# The four conditions of the candidate chart: (ms, threads).
-CONDITIONS = [(100, 1), (500, 1), (100, 8), (500, 8)]
+# The conditions of the candidate chart: (ms, threads).
+CONDITIONS = [(100, 1), (500, 1), (1000, 1), (100, 8), (500, 8), (1000, 8)]
 CANDIDATE = "pnn2-pw-w48-b8"
 RUN_META = {
     "nnue-distill": ("nue", "Start: NueRev weights"),
@@ -257,6 +258,7 @@ def player_name(player: str) -> str:
         ("pnnue-v2-w32", "Pattern w32 v2"),
         ("pnnue-w48", "Pattern w48"),
         ("pnnue-w64", "Pattern w64"),
+        ("pnn2-pw-w48-b8", "PNN2 pairwise w48"),
         ("weights/nnue/", "Pattern champion"),
     ):
         if key in player:
