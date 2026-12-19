@@ -177,8 +177,8 @@ fn run_mcts_timed(search: &SharedSearch, eval: &(dyn EvalFn + Sync), limit: Limi
 /// pool threads when built with `threads`.
 #[cfg(feature = "threads")]
 fn run_nnue_timed(net: &Nnue, tt: &NnueTt, me: u64, opp: u64, think_ms: f64) -> NnueResult {
+    use std::sync::Mutex;
     use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::AtomicU64;
     use std::sync::atomic::Ordering::Relaxed;
     tt.new_search();
     let stop = AtomicBool::new(false);
@@ -190,22 +190,25 @@ fn run_nnue_timed(net: &Nnue, tt: &NnueTt, me: u64, opp: u64, think_ms: f64) -> 
         soft_deadline: start + think_ms * reversi_nnue::search::SOFT_SHARE,
         unstable_deadline: start + think_ms * reversi_nnue::search::UNSTABLE_SHARE,
     };
-    let threads = rayon::current_num_threads();
-    let extra = AtomicU64::new(0);
-    let mut result = NnueResult::default();
+    let threads = rayon::current_num_threads().max(1);
+    if threads == 1 {
+        return NnueSearcher::new(sh).think(me, opp, limits, 0);
+    }
+    let results = Mutex::new(vec![NnueResult::default(); threads]);
     rayon::scope(|scope| {
         for h in 1..threads {
-            let extra = &extra;
+            let results = &results;
             scope.spawn(move |_| {
                 let r = NnueSearcher::new(sh).think(me, opp, limits, h);
-                extra.fetch_add(r.nodes, Relaxed);
+                results.lock().unwrap()[h] = r;
             });
         }
-        result = NnueSearcher::new(sh).think(me, opp, limits, 0);
+        let main_res = NnueSearcher::new(sh).think(me, opp, limits, 0);
         stop.store(true, Relaxed);
+        results.lock().unwrap()[0] = main_res;
     });
-    result.nodes += extra.load(Relaxed);
-    result
+    let all = results.into_inner().unwrap();
+    reversi_nnue::search::pick_best_result(&all)
 }
 
 /// Single-threaded NNUE alpha-beta search up to `think_ms`.

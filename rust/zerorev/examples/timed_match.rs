@@ -12,6 +12,14 @@
 //! Pairs run `--parallel` at a time, each player searching on `--threads`.
 //! The last line is a JSON summary.
 
+use std::io::BufRead;
+use std::io::BufReader;
+use std::io::Write;
+use std::process::Child;
+use std::process::ChildStdin;
+use std::process::ChildStdout;
+use std::process::Command;
+use std::process::Stdio;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::Relaxed;
@@ -36,6 +44,49 @@ fn clock() -> f64 {
 enum Engine {
     AlphaBeta(Nnue),
     Mcts(Box<dyn EvalFn + Sync>),
+    /// External `engine_cli` process: `(binary_path, weights_path)`.
+    Proc(String, String),
+}
+
+struct ProcHandle {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl ProcHandle {
+    fn spawn(bin: &str, weights: &str, tt_mb: usize) -> Self {
+        let mut child = Command::new(bin)
+            .arg(weights)
+            .arg(tt_mb.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn {bin} {weights}: {e}"));
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        ProcHandle { child, stdin, stdout }
+    }
+
+    fn go(&mut self, me: u64, opp: u64, ms: f64, threads: usize) -> (u32, u64, u64) {
+        writeln!(self.stdin, "go {me:x} {opp:x} {ms} {threads}").unwrap();
+        self.stdin.flush().unwrap();
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).unwrap();
+        let mut it = line.split_whitespace();
+        let sq: i32 = it.next().expect("sq").parse().unwrap();
+        let depth: u64 = it.next().expect("depth").parse().unwrap();
+        let nodes: u64 = it.next().expect("nodes").parse().unwrap();
+        (sq as u32, depth, nodes)
+    }
+}
+
+impl Drop for ProcHandle {
+    fn drop(&mut self) {
+        let _ = writeln!(self.stdin, "quit");
+        let _ = self.stdin.flush();
+        let _ = self.child.wait();
+    }
 }
 
 struct Player {
@@ -72,14 +123,34 @@ impl Player {
             Engine::AlphaBeta(Nnue::load(&bytes).unwrap())
         } else if let Some(net) = spec.strip_prefix("mcts:") {
             Engine::Mcts(make_eval(net))
+        } else if let Some(rest) = spec.strip_prefix("proc:") {
+            let (bin, weights) = rest.split_once(',').expect("proc:<binary>,<weights.bin>");
+            Engine::Proc(bin.to_string(), weights.to_string())
         } else {
-            panic!("unknown player {spec}: ab, ab:<weights.bin> or mcts:<network>");
+            panic!(
+                "unknown player {spec}: ab, ab:<weights.bin>, mcts:<network> or proc:<bin>,<weights>"
+            );
         };
         Player { name: spec.to_string(), engine }
     }
 
+    fn spawn_proc(&self, tt_mb: usize) -> Option<ProcHandle> {
+        match &self.engine {
+            Engine::Proc(bin, weights) => Some(ProcHandle::spawn(bin, weights, tt_mb)),
+            _ => None,
+        }
+    }
+
     /// A move for the side to move and what finding it cost.
-    fn choose(&self, tt: &Tt, board: Board, black: bool, ms: f64, threads: usize) -> (u64, Stats) {
+    fn choose(
+        &self,
+        tt: &Tt,
+        proc_h: &mut Option<ProcHandle>,
+        board: Board,
+        black: bool,
+        ms: f64,
+        threads: usize,
+    ) -> (u64, Stats) {
         let legal = board.legal_moves(black);
         if legal.count_ones() == 1 {
             return (legal, Stats::default());
@@ -93,6 +164,12 @@ impl Player {
                 (1u64 << r.best.expect("a legal move"), r.depth as u64, r.nodes)
             }
             Engine::Mcts(eval) => mcts(eval.as_ref(), board, black, ms, threads),
+            Engine::Proc(..) => {
+                let (me, opp) =
+                    if black { (board.black, board.white) } else { (board.white, board.black) };
+                let (sq, d, n) = proc_h.as_mut().unwrap().go(me, opp, ms, threads);
+                (1u64 << sq, d, n)
+            }
         };
         (m, Stats { moves: 1, ms: clock() - start, depth, nodes })
     }
@@ -138,6 +215,7 @@ fn mcts(
 fn game(
     players: [&Player; 2],
     tts: [&Tt; 2],
+    procs: [&mut Option<ProcHandle>; 2],
     (mut board, mut black): (Board, bool),
     ms: f64,
     threads: usize,
@@ -152,7 +230,7 @@ fn game(
         }
         passes = 0;
         let i = usize::from(!black);
-        let (m, s) = players[i].choose(tts[i], board, black, ms, threads);
+        let (m, s) = players[i].choose(tts[i], procs[i], board, black, ms, threads);
         stats[i].add(s);
         board = board.apply_move(black, m);
         black = !black;
@@ -191,6 +269,8 @@ fn main() {
                 scope.spawn(|| {
                     let tt_mb = if threads > 1 { 64 } else { 16 };
                     let tts = [Tt::new(tt_mb), Tt::new(tt_mb)];
+                    let mut p0 = players[0].spawn_proc(tt_mb);
+                    let mut p1 = players[1].spawn_proc(tt_mb);
                     let mut points = Vec::new();
                     let mut stats = [Stats::default(); 2];
                     loop {
@@ -201,9 +281,25 @@ fn main() {
                         let opening = random_opening(plies, seed + p as u64);
                         let (pa, pb) = (&players[0], &players[1]);
                         let mut s = [Stats::default(); 2];
-                        let d1 = game([pa, pb], [&tts[0], &tts[1]], opening, ms, threads, &mut s);
+                        let d1 = game(
+                            [pa, pb],
+                            [&tts[0], &tts[1]],
+                            [&mut p0, &mut p1],
+                            opening,
+                            ms,
+                            threads,
+                            &mut s,
+                        );
                         let mut t = [Stats::default(); 2];
-                        let d2 = game([pb, pa], [&tts[1], &tts[0]], opening, ms, threads, &mut t);
+                        let d2 = game(
+                            [pb, pa],
+                            [&tts[1], &tts[0]],
+                            [&mut p1, &mut p0],
+                            opening,
+                            ms,
+                            threads,
+                            &mut t,
+                        );
                         let score = |d: i32| f64::from(d.signum() + 1) / 2.;
                         points.push(score(d1) + score(-d2));
                         stats[0].add(s[0]);

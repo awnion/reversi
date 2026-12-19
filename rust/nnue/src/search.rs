@@ -7,14 +7,17 @@
 //!
 //! Key search features:
 //! - Lazy accumulator updates (accumulators are materialized only when a leaf
-//!   or policy node is actually evaluated, skipping TT cutoffs and exact nodes).
-//! - Staged move ordering: the transposition-table move is searched before
-//!   running the policy head or generating flips for the remaining moves.
-//! - Aspiration windows at the root and Late Move Reductions (LMR) on
-//!   non-exact interior nodes.
-//! - Fast exact endgame solver: parity + fastest-first ordering with TT down to
-//!   5 empty squares and specialized `last1`..`last4` routines without full
-//!   move generation.
+//!   or move-ordering node is actually evaluated, skipping TT cutoffs and
+//!   shallow exact endgames).
+//! - Staged move ordering: transposition-table move first, Enhanced
+//!   Transposition Cutoffs (ETC) on child probes, killer moves, history
+//!   heuristic with malus, and 1-ply eval / policy ordering.
+//! - Calibrated Multi-ProbCut (MPC) with static-eval pruning at shallow depths,
+//!   aspiration windows at the root, Internal Iterative Reductions (IIR), and
+//!   Late Move Reductions (LMR) on non-exact interior nodes.
+//! - Fast exact endgame solver: disc-count-guarded stability cutoffs, wipeout
+//!   detection, ETC, parity + fastest-first + corner-mobility ordering with TT
+//!   down to 6 empty squares, and specialized `last1`..`last5` routines.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
@@ -28,6 +31,7 @@ use crate::board::stable_discs;
 use crate::net::AccStack;
 use crate::net::Nnue;
 use crate::tt::Bound;
+use crate::tt::SEL_EXACT;
 use crate::tt::Tt;
 
 pub const WIN: i32 = 10_000;
@@ -35,10 +39,13 @@ const INF: i32 = 30_000;
 /// Deepest line: 60 moves and as many passes.
 const MAX_PLY: usize = 128;
 /// Below this many empties we hand exact nodes straight to the specialized
-/// no-TT solver (`last1`..`last4` and 5–6 empty parity search).
+/// no-TT solver (`last1`..`last5` and 6-empty parity search).
 const SOLVER_EMPTIES: i32 = 6;
+/// Above this many empties in exact search, keep lazy accumulators updated so
+/// 1-ply static eval can guide exact endgame move ordering.
+const EXACT_EVAL_EMPTIES: i32 = 14;
 /// From this depth up (when the TT move does not cut off), moves are ordered
-/// by the policy head.
+/// by the policy head (square network).
 const POLICY_DEPTH: i32 = 2;
 const NO_MOVE: u8 = 64;
 /// The clock is read every this many nodes.
@@ -122,6 +129,31 @@ pub struct Shared<'a> {
 pub const SOFT_SHARE: f64 = 0.55;
 pub const UNSTABLE_SHARE: f64 = 0.78;
 
+/// Choose the strongest result among Lazy SMP threads and sum all node counts.
+pub fn pick_best_result(results: &[SearchResult]) -> SearchResult {
+    let total_nodes: u64 = results.iter().map(|r| r.nodes).sum();
+    // Any thread that proved the exact score wins immediately.
+    if let Some(&exact) = results.iter().find(|r| r.exact && r.best.is_some()) {
+        return SearchResult { nodes: total_nodes, ..exact };
+    }
+    // Otherwise pick the deepest completed search; break ties by main thread
+    // (index 0) if tied, or vote count among threads at the max depth.
+    let max_depth = results.iter().filter(|r| r.best.is_some()).map(|r| r.depth).max().unwrap_or(0);
+    let mut best = results[0];
+    let mut best_votes = 0usize;
+    for (idx, &r) in results.iter().enumerate() {
+        if r.best.is_none() || r.depth < max_depth {
+            continue;
+        }
+        let votes = results.iter().filter(|o| o.best == r.best && o.depth >= max_depth - 1).count();
+        if best.depth < max_depth || votes > best_votes || (votes == best_votes && idx == 0) {
+            best = r;
+            best_votes = votes;
+        }
+    }
+    SearchResult { nodes: total_nodes, ..best }
+}
+
 /// Search `(me, opp)` for `budget_ms` on `threads` OS threads (Lazy SMP:
 /// every thread deepens on its own, sharing the table). Native only; the
 /// browser drives [`Searcher`] from its own thread pool.
@@ -144,14 +176,24 @@ pub fn search_position(
         soft_deadline: start + budget_ms * SOFT_SHARE,
         unstable_deadline: start + budget_ms * UNSTABLE_SHARE,
     };
+    let n_threads = threads.max(1);
+    if n_threads == 1 {
+        return Searcher::new(sh).think(me, opp, limits, 0);
+    }
     std::thread::scope(|scope| {
-        let helpers: Vec<_> = (1..threads.max(1))
-            .map(|h| scope.spawn(move || Searcher::new(sh).think(me, opp, limits, h).nodes))
+        let helpers: Vec<_> = (1..n_threads)
+            .map(|h| scope.spawn(move || Searcher::new(sh).think(me, opp, limits, h)))
             .collect();
-        let mut result = Searcher::new(sh).think(me, opp, limits, 0);
+        let main_res = Searcher::new(sh).think(me, opp, limits, 0);
         stop.store(true, Relaxed);
-        result.nodes += helpers.into_iter().map(|h| h.join().unwrap_or(0)).sum::<u64>();
-        result
+        let mut all = Vec::with_capacity(n_threads);
+        all.push(main_res);
+        for h in helpers {
+            if let Ok(r) = h.join() {
+                all.push(r);
+            }
+        }
+        pick_best_result(&all)
     })
 }
 
@@ -197,6 +239,11 @@ enum AccOp {
     Play(u8, u64),
 }
 
+enum OrderOutcome {
+    Moves(usize),
+    Cutoff(i32, u8),
+}
+
 /// One thread's search state.
 pub struct Searcher<'a> {
     sh: Shared<'a>,
@@ -208,9 +255,12 @@ pub struct Searcher<'a> {
     valid_ply: usize,
     /// History heuristic by `(side_parity, square)`.
     history: [[i32; 64]; 2],
+    /// Two killer moves per ply for non-exact interior nodes.
+    killers: [[u8; 2]; MAX_PLY + 2],
     /// Helper thread index (0 = main thread), used for Lazy SMP diversity.
     helper: usize,
     pub nodes: u64,
+    next_check: u64,
     aborted: bool,
 }
 
@@ -222,8 +272,10 @@ impl<'a> Searcher<'a> {
             ops: [AccOp::Pass; MAX_PLY + 1],
             valid_ply: 0,
             history: [[0; 64]; 2],
+            killers: [[NO_MOVE; 2]; MAX_PLY + 2],
             helper: 0,
             nodes: 0,
+            next_check: CHECK_EVERY,
             aborted: false,
         }
     }
@@ -231,11 +283,12 @@ impl<'a> Searcher<'a> {
     #[inline(always)]
     fn tick(&mut self) -> bool {
         self.nodes += 1;
-        if self.nodes.is_multiple_of(CHECK_EVERY)
-            && (self.sh.stop.load(Relaxed) || (self.sh.clock)() >= self.sh.deadline)
-        {
-            self.sh.stop.store(true, Relaxed);
-            self.aborted = true;
+        if self.nodes >= self.next_check {
+            self.next_check = self.nodes + CHECK_EVERY;
+            if self.sh.stop.load(Relaxed) || (self.sh.clock)() >= self.sh.deadline {
+                self.sh.stop.store(true, Relaxed);
+                self.aborted = true;
+            }
         }
         self.aborted
     }
@@ -276,16 +329,22 @@ impl<'a> Searcher<'a> {
         Self::scaled(self.sh.net.eval_ply(&self.acc, ply))
     }
 
-    /// Order the remaining legal moves `mv` (TT move already excluded).
+    /// Order the remaining legal moves `mv` (TT move already excluded), checking
+    /// for wipeouts and Enhanced Transposition Cutoffs (ETC) when `do_etc`.
+    #[allow(clippy::too_many_arguments)]
     fn order_rest(
         &mut self,
         me: u64,
         opp: u64,
         mut mv: u64,
         ply: usize,
+        depth: i32,
+        beta: i32,
         exact: bool,
         use_net: bool,
-    ) -> ([(i32, u8, u64); 32], usize) {
+        do_etc: bool,
+        list: &mut [(i32, u8, u64); 32],
+    ) -> OrderOutcome {
         let use_policy = use_net && self.sh.net.has_policy();
         let use_1ply = use_net && !self.sh.net.has_policy();
         let mut logits = [0.; 64];
@@ -295,47 +354,116 @@ impl<'a> Searcher<'a> {
         } else if use_1ply {
             self.ensure_acc(ply);
         }
+        let empties = (!(me | opp)).count_ones() as i32;
         let odd = if exact { odd_quadrants(!(me | opp)) } else { 0 };
-        let mut list = [(0, 0, 0); 32];
+        let req_sel = if exact { SEL_EXACT } else { 0 };
+        let k0 = self.killers[ply][0];
+        let k1 = self.killers[ply][1];
+
         let mut n = 0;
         while mv != 0 {
             let sq = mv.trailing_zeros();
             mv &= mv - 1;
+            let sq8 = sq as u8;
             let f = flips(me, opp, sq);
+            let (nme, nopp) = play(me, opp, sq, f);
+            let mut tt_bonus = 0i32;
+
+            if nme == 0 {
+                let s = final_score(nopp.count_ones() as i32);
+                if s >= beta {
+                    return OrderOutcome::Cutoff(s, sq8);
+                }
+                list[n] = (1_000_000 + s, sq8, f);
+                n += 1;
+                continue;
+            }
+
+            if do_etc && let Some(e) = self.sh.tt.probe(hash(nme, nopp)) {
+                let child_d = depth - 1;
+                let sufficient = e.depth > child_d || (e.depth == child_d && e.sel >= req_sel);
+                if sufficient
+                    && (e.bound == Bound::Exact || e.bound == Bound::Upper)
+                    && -e.score >= beta
+                {
+                    return OrderOutcome::Cutoff(-e.score, sq8);
+                }
+                if e.depth >= child_d - 2 {
+                    tt_bonus = match e.bound {
+                        Bound::Exact => 4000,
+                        Bound::Upper => 2000,
+                        Bound::Lower => -4000,
+                    };
+                }
+            }
+
             let key = if use_policy {
-                (logits[sq as usize] * 1000.) as i32
-            } else if use_1ply {
+                (logits[sq as usize] * 1000.) as i32 + tt_bonus / 4
+            } else if use_1ply && !exact {
                 // Score each child by 1-ply incremental static evaluation
                 // (scratch ply+1; `valid_ply` stays at `ply`).
                 self.sh.net.play_ply(&mut self.acc, ply, sq, f);
                 let s = -Self::scaled(self.sh.net.eval_ply(&self.acc, ply + 1));
-                s * 4 + self.history[ply & 1][sq as usize] / 64
+                let killer_b = if sq8 == k0 {
+                    240
+                } else if sq8 == k1 {
+                    140
+                } else {
+                    0
+                };
+                s * 4 + killer_b + self.history[ply & 1][sq as usize] / 64 + tt_bonus
             } else if exact {
-                let (nme, nopp) = play(me, opp, sq, f);
                 let mob = moves(nme, nopp).count_ones() as i32;
                 let bit = 1u64 << sq;
-                -mob * 32
+                let mut score = -mob * 32
                     + if bit & odd != 0 { 24 } else { 0 }
                     + if bit & CORNERS != 0 { 16 } else { 0 }
+                    + tt_bonus;
+                if use_1ply && empties >= EXACT_EVAL_EMPTIES {
+                    self.sh.net.play_ply(&mut self.acc, ply, sq, f);
+                    let ev = -Self::scaled(self.sh.net.eval_ply(&self.acc, ply + 1));
+                    score += ev / 32;
+                }
+                score
             } else {
-                SQ_ORDER[sq as usize] * 16 + self.history[ply & 1][sq as usize]
+                let killer_b = if sq8 == k0 {
+                    40_000
+                } else if sq8 == k1 {
+                    30_000
+                } else {
+                    0
+                };
+                killer_b
+                    + SQ_ORDER[sq as usize] * 16
+                    + self.history[ply & 1][sq as usize]
+                    + tt_bonus
             };
-            list[n] = (key, sq as u8, f);
+            list[n] = (key, sq8, f);
             n += 1;
         }
         if use_1ply {
             self.valid_ply = self.valid_ply.min(ply);
         }
         list[..n].sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
-        (list, n)
+        OrderOutcome::Moves(n)
     }
 
     #[inline(always)]
-    fn bump_history(&mut self, ply: usize, sq: u8, depth: i32) {
-        let h = &mut self.history[ply & 1][sq as usize];
-        *h += depth * depth;
-        if *h > 16_384 {
-            for x in &mut self.history[ply & 1] {
+    fn record_cutoff(&mut self, ply: usize, sq: u8, depth: i32, failed: &[u8]) {
+        if self.killers[ply][0] != sq {
+            self.killers[ply][1] = self.killers[ply][0];
+            self.killers[ply][0] = sq;
+        }
+        let bonus = (depth * depth).min(400);
+        let side = ply & 1;
+        let h = &mut self.history[side][sq as usize];
+        *h = (*h + bonus).min(16_384);
+        for &fsq in failed {
+            let fh = &mut self.history[side][fsq as usize];
+            *fh = (*fh - bonus / 2).max(-16_384);
+        }
+        if self.history[side][sq as usize] >= 16_000 {
+            for x in &mut self.history[side] {
                 *x >>= 1;
             }
         }
@@ -365,25 +493,35 @@ impl<'a> Searcher<'a> {
             return final_score(d);
         }
         if depth <= 0 {
+            let mv = moves(me, opp);
+            if mv == 0 {
+                if moves(opp, me) == 0 {
+                    return final_score(disc_diff(me, opp));
+                }
+                self.push_pass(ply);
+                return -self.evaluate(ply + 1);
+            }
             return self.evaluate(ply);
         }
 
+        let keep_acc = !exact || empties >= EXACT_EVAL_EMPTIES;
         let mv = moves(me, opp);
         if mv == 0 {
             if moves(opp, me) == 0 {
                 return final_score(disc_diff(me, opp));
             }
-            if !exact {
+            if keep_acc {
                 self.push_pass(ply);
             }
             return -self.search(opp, me, ply + 1, depth, -beta, -alpha);
         }
 
         let key = hash(me, opp);
+        let req_sel = if exact { SEL_EXACT } else { 0 };
         let mut tt_move = NO_MOVE;
         if let Some(e) = self.sh.tt.probe(key) {
             tt_move = e.mv;
-            if e.depth >= depth {
+            if e.depth > depth || (e.depth == depth && e.sel >= req_sel) {
                 match e.bound {
                     Bound::Exact => return e.score,
                     Bound::Lower if e.score >= beta => return e.score,
@@ -393,24 +531,31 @@ impl<'a> Searcher<'a> {
             }
         }
 
-        // Conservative stability cutoff in exact endgames (guaranteed exact).
+        // Conservative stability cutoff in exact endgames (guaranteed exact),
+        // guarded by disc count so `stable_discs` is skipped when impossible.
         if exact && empties >= 7 {
-            let opp_s = stable_discs(opp, me).count_ones() as i32;
-            let upper = final_score(64 - 2 * opp_s);
-            if upper <= alpha {
-                return upper;
+            let need_opp = (65 - disc_floor(alpha)) / 2;
+            if opp.count_ones() as i32 >= need_opp {
+                let opp_s = stable_discs(opp, me).count_ones() as i32;
+                let upper = final_score(64 - 2 * opp_s);
+                if upper <= alpha {
+                    return upper;
+                }
             }
-            let my_s = stable_discs(me, opp).count_ones() as i32;
-            let lower = final_score(2 * my_s - 64);
-            if lower >= beta {
-                return lower;
+            let need_me = (65 + disc_ceil(beta)) / 2;
+            if me.count_ones() as i32 >= need_me {
+                let my_s = stable_discs(me, opp).count_ones() as i32;
+                let lower = final_score(2 * my_s - 64);
+                if lower >= beta {
+                    return lower;
+                }
             }
         }
 
         let pv = beta - alpha > 1;
 
         // Multi-ProbCut (MPC) on zero-window non-exact nodes, calibrated on
-        // same-parity depth pairs (r = 0.963..0.995).
+        // same-parity depth pairs.
         if !pv && !exact && depth >= 3 && alpha.abs() < WIN - 1200 {
             if let Some(cut) = self.probcut(me, opp, ply, depth, alpha, beta) {
                 return cut;
@@ -424,18 +569,23 @@ impl<'a> Searcher<'a> {
         let mut best = -INF;
         let mut best_move = NO_MOVE;
         let mut searched = 0usize;
+        let mut failed_moves = [0u8; 32];
+        let mut n_failed = 0usize;
 
-        // Stage 1: search the TT move first, avoiding policy eval & full move
-        // ordering on cut nodes.
+        // Stage 1: search the TT move first, avoiding move ordering on cut nodes.
         let mut rest_mv = mv;
         if tt_move < 64 && (mv >> tt_move) & 1 != 0 {
             rest_mv &= !(1u64 << tt_move);
             let f = flips(me, opp, u32::from(tt_move));
             let (nme, nopp) = play(me, opp, u32::from(tt_move), f);
-            if !exact {
-                self.push_play(ply, tt_move, f);
-            }
-            let score = -self.search(nme, nopp, ply + 1, depth - 1, -beta, -alpha);
+            let score = if nme == 0 {
+                final_score(nopp.count_ones() as i32)
+            } else {
+                if keep_acc {
+                    self.push_play(ply, tt_move, f);
+                }
+                -self.search(nme, nopp, ply + 1, depth - 1, -beta, -alpha)
+            };
             if self.aborted {
                 return 0;
             }
@@ -446,43 +596,73 @@ impl<'a> Searcher<'a> {
                 alpha = score;
                 if alpha >= beta {
                     if !exact {
-                        self.bump_history(ply, tt_move, depth);
+                        self.record_cutoff(ply, tt_move, depth, &[]);
                     }
-                    self.sh.tt.store(key, best, depth, Bound::Lower, best_move);
+                    self.sh.tt.store_sel(key, best, depth, Bound::Lower, best_move, req_sel);
                     return best;
                 }
+            } else {
+                failed_moves[0] = tt_move;
+                n_failed = 1;
             }
         }
 
-        // Stage 2: order and search the remaining legal moves.
+        // Stage 2: order and search the remaining legal moves (with ETC).
         if rest_mv != 0 {
-            let min_net_depth = if self.sh.net.has_policy() { POLICY_DEPTH } else { 3 };
-            let use_net = !exact && depth >= min_net_depth;
-            let (list, n) = self.order_rest(me, opp, rest_mv, ply, exact, use_net);
+            let use_net = if exact {
+                empties >= EXACT_EVAL_EMPTIES && !self.sh.net.has_policy()
+            } else {
+                let min_net_depth = if self.sh.net.has_policy() { POLICY_DEPTH } else { 3 };
+                depth >= min_net_depth
+            };
+            let do_etc = if exact { empties >= 12 } else { depth >= 4 };
+            let mut list = [(0, 0, 0); 32];
+            let n = match self
+                .order_rest(me, opp, rest_mv, ply, depth, beta, exact, use_net, do_etc, &mut list)
+            {
+                OrderOutcome::Cutoff(score, sq) => {
+                    if !exact {
+                        self.record_cutoff(ply, sq, depth, &failed_moves[..n_failed]);
+                    }
+                    self.sh.tt.store_sel(key, score, depth, Bound::Lower, sq, req_sel);
+                    return score;
+                }
+                OrderOutcome::Moves(n) => n,
+            };
             for &(_, sq, f) in &list[..n] {
                 let (nme, nopp) = play(me, opp, u32::from(sq), f);
-                if !exact {
-                    self.push_play(ply, sq, f);
-                }
-                let score = if searched == 0 {
-                    -self.search(nme, nopp, ply + 1, depth - 1, -beta, -alpha)
+                let score = if nme == 0 {
+                    final_score(nopp.count_ones() as i32)
                 } else {
-                    // Late Move Reduction on non-exact interior nodes.
-                    let lmr_start = if pv { 3 } else { 2 } + (self.helper & 1);
-                    let reduce = if !exact && depth >= 3 && searched >= lmr_start {
-                        (1 + i32::from(depth >= 6 && searched >= 6)).min(depth - 2)
+                    if keep_acc {
+                        self.push_play(ply, sq, f);
+                    }
+                    if searched == 0 {
+                        -self.search(nme, nopp, ply + 1, depth - 1, -beta, -alpha)
                     } else {
-                        0
-                    };
-                    let mut s =
-                        -self.search(nme, nopp, ply + 1, depth - 1 - reduce, -alpha - 1, -alpha);
-                    if reduce > 0 && s > alpha && !self.aborted {
-                        s = -self.search(nme, nopp, ply + 1, depth - 1, -alpha - 1, -alpha);
+                        // Late Move Reduction on non-exact interior nodes.
+                        let lmr_start = if pv { 3 } else { 2 } + (self.helper & 1);
+                        let reduce = if !exact && depth >= 3 && searched >= lmr_start {
+                            (1 + i32::from(depth >= 6 && searched >= 6)).min(depth - 2)
+                        } else {
+                            0
+                        };
+                        let mut s = -self.search(
+                            nme,
+                            nopp,
+                            ply + 1,
+                            depth - 1 - reduce,
+                            -alpha - 1,
+                            -alpha,
+                        );
+                        if reduce > 0 && s > alpha && !self.aborted {
+                            s = -self.search(nme, nopp, ply + 1, depth - 1, -alpha - 1, -alpha);
+                        }
+                        if s > alpha && s < beta && !self.aborted {
+                            s = -self.search(nme, nopp, ply + 1, depth - 1, -beta, -alpha);
+                        }
+                        s
                     }
-                    if s > alpha && s < beta && !self.aborted {
-                        s = -self.search(nme, nopp, ply + 1, depth - 1, -beta, -alpha);
-                    }
-                    s
                 };
                 if self.aborted {
                     return 0;
@@ -495,11 +675,15 @@ impl<'a> Searcher<'a> {
                         alpha = score;
                         if alpha >= beta {
                             if !exact {
-                                self.bump_history(ply, sq, depth);
+                                self.record_cutoff(ply, sq, depth, &failed_moves[..n_failed]);
                             }
                             break;
                         }
                     }
+                }
+                if n_failed < 32 {
+                    failed_moves[n_failed] = sq;
+                    n_failed += 1;
                 }
             }
         }
@@ -511,7 +695,7 @@ impl<'a> Searcher<'a> {
         } else {
             Bound::Upper
         };
-        self.sh.tt.store(key, best, depth, bound, best_move);
+        self.sh.tt.store_sel(key, best, depth, bound, best_move, req_sel);
         best
     }
 
@@ -647,7 +831,7 @@ impl<'a> Searcher<'a> {
         let f0 = flips(me, opp, s0);
         if f0 != 0 {
             let (nme, nopp) = play(me, opp, s0, f0);
-            let s = -self.last1(nme, nopp, s1);
+            let s = if nme == 0 { nopp.count_ones() as i32 } else { -self.last1(nme, nopp, s1) };
             if s >= beta {
                 return s;
             }
@@ -657,7 +841,7 @@ impl<'a> Searcher<'a> {
         let f1 = flips(me, opp, s1);
         if f1 != 0 {
             let (nme, nopp) = play(me, opp, s1, f1);
-            let s = -self.last1(nme, nopp, s0);
+            let s = if nme == 0 { nopp.count_ones() as i32 } else { -self.last1(nme, nopp, s0) };
             if s > best {
                 return s;
             }
@@ -671,7 +855,7 @@ impl<'a> Searcher<'a> {
         let o0 = flips(opp, me, s0);
         if o0 != 0 {
             let (nme, nopp) = play(opp, me, s0, o0);
-            let s = -self.last1(nme, nopp, s1);
+            let s = if nme == 0 { nopp.count_ones() as i32 } else { -self.last1(nme, nopp, s1) };
             if s >= -alpha {
                 return -s;
             }
@@ -680,7 +864,7 @@ impl<'a> Searcher<'a> {
         let o1 = flips(opp, me, s1);
         if o1 != 0 {
             let (nme, nopp) = play(opp, me, s1, o1);
-            let s = -self.last1(nme, nopp, s0);
+            let s = if nme == 0 { nopp.count_ones() as i32 } else { -self.last1(nme, nopp, s0) };
             if s > opp_best {
                 opp_best = s;
             }
@@ -708,7 +892,11 @@ impl<'a> Searcher<'a> {
             let f = flips(me, opp, sq);
             if f != 0 {
                 let (nme, nopp) = play(me, opp, sq, f);
-                let s = -self.last2(nme, nopp, -beta, -alpha, a, b);
+                let s = if nme == 0 {
+                    nopp.count_ones() as i32
+                } else {
+                    -self.last2(nme, nopp, -beta, -alpha, a, b)
+                };
                 if s > best {
                     best = s;
                     if s >= beta {
@@ -756,7 +944,11 @@ impl<'a> Searcher<'a> {
             let f = flips(me, opp, sq);
             if f != 0 {
                 let (nme, nopp) = play(me, opp, sq, f);
-                let s = -self.last3(nme, nopp, -beta, -alpha, a, b, c, false);
+                let s = if nme == 0 {
+                    nopp.count_ones() as i32
+                } else {
+                    -self.last3(nme, nopp, -beta, -alpha, a, b, c, false)
+                };
                 if s > best {
                     best = s;
                     if s >= beta {
@@ -821,7 +1013,11 @@ impl<'a> Searcher<'a> {
                 let sq = group.trailing_zeros();
                 group &= group - 1;
                 let (nme, nopp) = play(me, opp, sq, flips(me, opp, sq));
-                let score = -self.solve(nme, nopp, empties - 1, -beta, -alpha, false);
+                let score = if nme == 0 {
+                    nopp.count_ones() as i32
+                } else {
+                    -self.solve(nme, nopp, empties - 1, -beta, -alpha, false)
+                };
                 if score > best {
                     best = score;
                     if score >= beta {
@@ -848,21 +1044,27 @@ impl<'a> Searcher<'a> {
         let empties = (!(me | opp)).count_ones() as i32;
         let exact = depth >= empties;
         let depth = depth.min(empties);
+        let req_sel = if exact { SEL_EXACT } else { 0 };
+        let keep_acc = !exact || empties >= EXACT_EVAL_EMPTIES;
         let alpha0 = alpha;
         let mut best: Option<(i32, u8, usize)> = None;
         for (i, &(sq, f)) in root.iter().enumerate() {
             let (nme, nopp) = play(me, opp, u32::from(sq), f);
-            if !exact {
-                self.push_play(0, sq, f);
-            }
-            let score = if i == 0 {
-                -self.search(nme, nopp, 1, depth - 1, -beta, -alpha)
+            let score = if nme == 0 {
+                final_score(nopp.count_ones() as i32)
             } else {
-                let s = -self.search(nme, nopp, 1, depth - 1, -alpha - 1, -alpha);
-                if s > alpha && s < beta && !self.aborted {
+                if keep_acc {
+                    self.push_play(0, sq, f);
+                }
+                if i == 0 {
                     -self.search(nme, nopp, 1, depth - 1, -beta, -alpha)
                 } else {
-                    s
+                    let s = -self.search(nme, nopp, 1, depth - 1, -alpha - 1, -alpha);
+                    if s > alpha && s < beta && !self.aborted {
+                        -self.search(nme, nopp, 1, depth - 1, -beta, -alpha)
+                    } else {
+                        s
+                    }
                 }
             };
             if self.aborted {
@@ -881,7 +1083,7 @@ impl<'a> Searcher<'a> {
         if let Some((score, sq, i)) = best {
             root[..=i].rotate_right(1);
             if !self.aborted && score > alpha0 && score < beta {
-                self.sh.tt.store(hash(me, opp), score, depth, Bound::Exact, sq);
+                self.sh.tt.store_sel(hash(me, opp), score, depth, Bound::Exact, sq, req_sel);
             }
         }
         // On abort, only report a move if we beat move 0 (i > 0) or no move
@@ -907,7 +1109,8 @@ impl<'a> Searcher<'a> {
         let exact = depth >= empties;
 
         // Exact endgame: solve WLD (-1, +1) first so a timed search gets a
-        // proven winning/drawing move quickly, then widen for the exact margin.
+        // proven winning/drawing move quickly, then widen with narrow windows
+        // for the exact margin.
         if exact && empties >= 10 {
             let (wld, ok) = self.root_window(me, opp, depth, -1, 1, root);
             if !ok {
@@ -919,11 +1122,9 @@ impl<'a> Searcher<'a> {
                 } else if s < 0 {
                     (-INF, -WIN)
                 } else {
-                    // Exact draw is already proved.
                     return (Some((0, m)), true);
                 };
                 let (full, ok2) = self.root_window(me, opp, depth, lo, hi, root);
-                // If widening timed out, keep the proven WLD move/score.
                 return if ok2 { (full, true) } else { (Some((s, m)), false) };
             }
         }
@@ -944,15 +1145,25 @@ impl<'a> Searcher<'a> {
             let Some((score, sq)) = best else {
                 return (None, true);
             };
-            last = Some((score, sq));
             if score <= alpha && alpha > -INF {
+                // Fail-low: `sq` is only an upper bound; do not overwrite `last`.
                 delta = (delta * 3).min(INF);
                 alpha = (score - delta).max(-INF);
             } else if score >= beta && beta < INF {
+                // Fail-high: `sq` proved a genuine lower bound above `beta`.
+                last = Some((score, sq));
                 delta = (delta * 3).min(INF);
                 beta = (score + delta).min(INF);
             } else {
-                self.sh.tt.store(hash(me, opp), score, depth.min(empties), Bound::Exact, sq);
+                let req_sel = if exact { SEL_EXACT } else { 0 };
+                self.sh.tt.store_sel(
+                    hash(me, opp),
+                    score,
+                    depth.min(empties),
+                    Bound::Exact,
+                    sq,
+                    req_sel,
+                );
                 return (Some((score, sq)), true);
             }
         }
@@ -970,8 +1181,20 @@ impl<'a> Searcher<'a> {
         self.sh.net.refresh_ply(&mut self.acc, 0, me, opp);
         self.valid_ply = 0;
         let empties = (!(me | opp)).count_ones() as i32;
-        let (list, n) = self.order_rest(me, opp, mv, 0, false, true);
-        let mut root: Vec<(u8, u64)> = list[..n].iter().map(|&(_, sq, f)| (sq, f)).collect();
+        let mut root_list = [(0, 0, 0); 32];
+        let mut root: Vec<(u8, u64)> =
+            match self.order_rest(me, opp, mv, 0, 1, INF, false, true, false, &mut root_list) {
+                OrderOutcome::Moves(n) => {
+                    root_list[..n].iter().map(|&(_, sq, f)| (sq, f)).collect()
+                }
+                OrderOutcome::Cutoff(_, sq) => vec![(sq, flips(me, opp, u32::from(sq)))],
+            };
+        // Seed TT move at the front of `root` if available from the previous turn.
+        if let Some(e) = self.sh.tt.probe(hash(me, opp))
+            && let Some(pos) = root.iter().position(|&(sq, _)| sq == e.mv)
+        {
+            root[..=pos].rotate_right(1);
+        }
         // Diversify helper threads' non-PV root ordering so Lazy SMP explores
         // distinct subtrees instead of duplicating the main thread.
         if helper > 0 && root.len() > 2 {
@@ -1012,17 +1235,25 @@ impl<'a> Searcher<'a> {
             }
             result.depth = depth;
             result.exact = depth >= empties;
-            let stop_at = if changed { limits.unstable_deadline } else { limits.soft_deadline };
-            if result.exact || (helper == 0 && (self.sh.clock)() >= stop_at) {
+            if result.exact {
+                // Once any thread solves the position exactly, stop all helpers.
+                self.sh.stop.store(true, Relaxed);
                 break;
             }
-            // Jump straight to exact once the remaining empties are within
-            // easy solver range after a seed ordering depth.
-            depth = if max_depth >= empties && empties <= 18 && depth >= empties - 5 {
+            let next_depth = if max_depth >= empties && empties <= 22 && depth >= empties - 5 {
                 empties
             } else {
                 depth + 1
             };
+            let stop_at = if changed || next_depth >= empties {
+                limits.unstable_deadline
+            } else {
+                limits.soft_deadline
+            };
+            if helper == 0 && (self.sh.clock)() >= stop_at {
+                break;
+            }
+            depth = next_depth;
         }
         result.nodes = self.nodes;
         result

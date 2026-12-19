@@ -29,50 +29,75 @@ fn lines(me: u64, mask: u64, s: u32) -> u64 {
     (l << s) | (r >> s)
 }
 
+/// Precomputed ray masks for each square:
+/// `up`: strictly higher bit indices (+1, +8, +7, +9);
+/// `down`: strictly lower bit indices (-1, -8, -7, -9).
+struct Rays {
+    up: [u64; 4],
+    down: [u64; 4],
+}
+
+const fn build_rays() -> [Rays; 64] {
+    const DIRS_UP: [(i32, i32); 4] = [(0, 1), (1, 0), (1, -1), (1, 1)];
+    const DIRS_DN: [(i32, i32); 4] = [(0, -1), (-1, 0), (-1, 1), (-1, -1)];
+    let mut table = [const { Rays { up: [0; 4], down: [0; 4] } }; 64];
+    let mut sq = 0usize;
+    while sq < 64 {
+        let r0 = (sq / 8) as i32;
+        let c0 = (sq % 8) as i32;
+        let mut d = 0usize;
+        while d < 4 {
+            let (dr, dc) = DIRS_UP[d];
+            let mut r = r0 + dr;
+            let mut c = c0 + dc;
+            let mut m = 0u64;
+            while r >= 0 && r < 8 && c >= 0 && c < 8 {
+                m |= 1u64 << (r * 8 + c);
+                r += dr;
+                c += dc;
+            }
+            table[sq].up[d] = m;
+
+            let (dr, dc) = DIRS_DN[d];
+            let mut r = r0 + dr;
+            let mut c = c0 + dc;
+            let mut m = 0u64;
+            while r >= 0 && r < 8 && c >= 0 && c < 8 {
+                m |= 1u64 << (r * 8 + c);
+                r += dr;
+                c += dc;
+            }
+            table[sq].down[d] = m;
+            d += 1;
+        }
+        sq += 1;
+    }
+    table
+}
+
+static RAYS: [Rays; 64] = build_rays();
+
 /// Discs flipped when the side to move plays `sq` (0 if the move is illegal).
 #[inline]
 pub fn flips(me: u64, opp: u64, sq: u32) -> u64 {
-    let x = 1u64 << sq;
-    let h = opp & INNER_COLUMNS;
-    let d = opp & INNER;
-    ray_up(me, h, x, 1)
-        | ray_down(me, h, x, 1)
-        | ray_up(me, opp, x, 8)
-        | ray_down(me, opp, x, 8)
-        | ray_up(me, d, x, 7)
-        | ray_down(me, d, x, 7)
-        | ray_up(me, d, x, 9)
-        | ray_down(me, d, x, 9)
-}
-
-#[inline(always)]
-fn ray_up(me: u64, mask: u64, x: u64, s: u32) -> u64 {
-    let mut flipped = 0;
-    let mut t = (x << s) & mask;
-    while t != 0 {
-        flipped |= t;
-        t <<= s;
-        if t & me != 0 {
-            return flipped;
-        }
-        t &= mask;
+    let rays = &RAYS[sq as usize];
+    let not_opp = !opp;
+    let mut out = 0u64;
+    for &mask in &rays.up {
+        let stop = not_opp & mask;
+        #[allow(clippy::manual_isolate_lowest_one)]
+        let first = stop & stop.wrapping_neg();
+        let hit = u64::from(first & me != 0).wrapping_neg();
+        out |= mask & first.wrapping_sub(1) & hit;
     }
-    0
-}
-
-#[inline(always)]
-fn ray_down(me: u64, mask: u64, x: u64, s: u32) -> u64 {
-    let mut flipped = 0;
-    let mut t = (x >> s) & mask;
-    while t != 0 {
-        flipped |= t;
-        t >>= s;
-        if t & me != 0 {
-            return flipped;
-        }
-        t &= mask;
+    for &mask in &rays.down {
+        let stop = not_opp & mask;
+        let first = (1u64 << 63) >> (stop | 1).leading_zeros();
+        let hit = u64::from(first & me & mask != 0).wrapping_neg();
+        let above = !(first | first.wrapping_sub(1));
+        out |= mask & above & hit;
     }
-    0
+    out
 }
 
 /// The board after the side to move plays `sq` flipping `flipped`, from the
@@ -138,6 +163,9 @@ pub fn stable_discs(side: u64, opp: u64) -> u64 {
     let full_d7 = ne & sw;
 
     let mut s = side & (CORNERS | (full_h & full_v & full_d7 & full_d9));
+    if s == 0 {
+        return 0;
+    }
     // Propagate stability from corners and full lines until fixed point.
     loop {
         let h = full_h | COL_0 | COL_7 | ((s << 1) & !COL_0) | ((s >> 1) & !COL_7);
