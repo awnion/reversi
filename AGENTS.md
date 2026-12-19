@@ -51,12 +51,15 @@ with `cargo +nightly -Z build-std` and the wasm-bindgen CLI that Bazel built.
 Nightly Rust is fine in this project. The page loads the threaded build only
 when it is cross-origin isolated (COOP/COEP headers, set in
 `apps/web/vite.config.ts`); otherwise the bots search on one thread. Any host
-serving the bundle must send the same two headers to get threads.
+serving the bundle must send the same two headers to get threads; for
+Cloudflare Pages `apps/web/public/_headers` does that.
 
 ```sh
 bun install
 bun dev                                # build wasm + Vite dev server
 bun run build                          # build wasm + production bundle
+bun run deploy                         # build + publish to lirev.pages.dev
+bun run deploy:preview                 # build + preview URL for the branch
 bazel test //...                       # Rust tests
 bun run test:unit                      # build wasm + bun test
 bun run test:e2e                       # Playwright against the bundle
