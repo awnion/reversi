@@ -239,7 +239,11 @@ class PatternNnue(nn.Module):
         x = torch.cat((acc_me, acc_opp), dim=1).clamp(0.0, 1.0).square()  # (B, 2W)
 
         discs = ((me > 0.5).long() + (opp > 0.5).long()).sum(dim=1)
-        bucket = ((discs - 4) // 8).clamp(0, self.buckets - 1)
+        d = (discs - 4).clamp(min=0)
+        if self.buckets == 8:
+            bucket = (d // 8).clamp(0, 7)
+        else:
+            bucket = (d * self.buckets // 60).clamp(0, self.buckets - 1)
 
         h1 = (
             torch.bmm(self.fc1_w[bucket], x.unsqueeze(2)).squeeze(2)
@@ -364,7 +368,7 @@ def _expand_paths(specs: list[str]) -> list[Path]:
 
 
 def _load_ab_shards(
-    specs: list[str], lam: float, val_keys: set[int] | None
+    specs: list[str], lam: float, target_mode: str, val_keys: set[int] | None
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
     """Load alpha-beta self-play ``.bin`` shards into train and 1% D4-invariant val."""
     files = [p for p in _expand_paths(specs) if p.suffix == ".bin"]
@@ -382,20 +386,63 @@ def _load_ab_shards(
     res_f = result.astype(np.float32)
     score_tanh = np.tanh(score / 1000.0)
     res_sign = np.sign(res_f)
-
-    # Exact solved positions use their exact win/loss directly; midgame
-    # positions blend search score and uncorrupted game result (or pure search
-    # score when a later exploratory random move invalidated the outcome).
-    target = np.where(
-        is_exact,
-        np.sign(score),
-        np.where(outcome_valid, lam * score_tanh + (1.0 - lam) * res_sign, score_tanh),
-    ).astype(np.float16)
-
     exact_diff = np.sign(score) * np.maximum(np.abs(score) - 10000.0, 0.0) / 100.0
-    mar_diff = np.where(is_exact, exact_diff, res_f)
+    disc_diff = np.where(is_exact, exact_diff, res_f)
     has_mar = (is_exact | outcome_valid).astype(np.uint8)
-    margin = np.where(has_mar > 0, np.tanh(mar_diff / 16.0), 0.0).astype(np.float16)
+
+    if target_mode == "disc":
+        # Direct linear disc-diff target (units of 10 discs, so raw*1000 = 100*D).
+        # Drop pre-random-move positions whose final disc difference was invalidated.
+        keep_valid = has_mar > 0
+        me, opp, disc_diff, has_mar, is_exact, outcome_valid = (
+            me[keep_valid],
+            opp[keep_valid],
+            disc_diff[keep_valid],
+            has_mar[keep_valid],
+            is_exact[keep_valid],
+            outcome_valid[keep_valid],
+        )
+        target = (disc_diff / 10.0).astype(np.float16)
+        margin = np.tanh(disc_diff / 16.0).astype(np.float16)
+    elif target_mode == "disc_tanh":
+        # Smooth disc-difference target in (-1, +1) via tanh(D / 14.0).
+        keep_valid = has_mar > 0
+        me, opp, disc_diff, has_mar, is_exact, outcome_valid = (
+            me[keep_valid],
+            opp[keep_valid],
+            disc_diff[keep_valid],
+            has_mar[keep_valid],
+            is_exact[keep_valid],
+            outcome_valid[keep_valid],
+        )
+        target = np.tanh(disc_diff / 14.0).astype(np.float16)
+        margin = np.tanh(disc_diff / 16.0).astype(np.float16)
+    elif target_mode == "wdl_soft":
+        # Blend sign(D) with smooth tanh(D / 14.0) so big wins beat narrow wins.
+        soft_res = 0.5 * res_sign + 0.5 * np.tanh(disc_diff / 14.0)
+        soft_exact = 0.5 * np.sign(score) + 0.5 * np.tanh(exact_diff / 14.0)
+        target = np.where(
+            is_exact,
+            soft_exact,
+            np.where(
+                outcome_valid, lam * score_tanh + (1.0 - lam) * soft_res, score_tanh
+            ),
+        ).astype(np.float16)
+        margin = np.where(has_mar > 0, np.tanh(disc_diff / 16.0), 0.0).astype(
+            np.float16
+        )
+    else:
+        # Default WDL target: exact win/loss for solved positions, blend in midgame.
+        target = np.where(
+            is_exact,
+            np.sign(score),
+            np.where(
+                outcome_valid, lam * score_tanh + (1.0 - lam) * res_sign, score_tanh
+            ),
+        ).astype(np.float16)
+        margin = np.where(has_mar > 0, np.tanh(disc_diff / 16.0), 0.0).astype(
+            np.float16
+        )
 
     keys = _split_key(me, opp)
     if val_keys:
@@ -437,7 +484,10 @@ def _load_ab_shards(
 
 
 def _load_sp_npz_shards(
-    specs: list[str], val_keys: set[int] | None, max_positions: int = 0
+    specs: list[str],
+    target_mode: str,
+    val_keys: set[int] | None,
+    max_positions: int = 0,
 ) -> dict[str, np.ndarray]:
     """Load GPU ZeroRev 6×48 ``reversi-selfplay`` ``.npz`` shards."""
     files = [p for p in _expand_paths(specs) if p.suffix == ".npz"]
@@ -454,13 +504,37 @@ def _load_sp_npz_shards(
                 if "search_values" in z.files
                 else outcomes
             )
+            sv = np.where(np.isfinite(sv), sv, outcomes)
             margins = z["margins"].astype(np.float32)
             me_b = _pack_u64(planes[:, 0])
             opp_b = _pack_u64(planes[:, 1])
-            val_b = (0.5 * sv + 0.5 * outcomes).astype(np.float16)
-            valid_m = ~np.isnan(margins)
-            mar_b = np.where(valid_m, np.tanh(margins * 4.0), 0.0).astype(np.float16)
-            hm_b = valid_m.astype(np.uint8)
+            valid_m = np.isfinite(margins)
+            disc_d = np.where(valid_m, margins * 64.0, 0.0)
+            if target_mode == "disc":
+                me_b, opp_b, disc_d = me_b[valid_m], opp_b[valid_m], disc_d[valid_m]
+                val_b = (disc_d / 10.0).astype(np.float16)
+                mar_b = np.tanh(disc_d / 16.0).astype(np.float16)
+                hm_b = np.ones(len(me_b), dtype=np.uint8)
+            elif target_mode == "disc_tanh":
+                me_b, opp_b, disc_d = me_b[valid_m], opp_b[valid_m], disc_d[valid_m]
+                val_b = np.tanh(disc_d / 14.0).astype(np.float16)
+                mar_b = np.tanh(disc_d / 16.0).astype(np.float16)
+                hm_b = np.ones(len(me_b), dtype=np.uint8)
+            elif target_mode == "wdl_soft":
+                soft_out = np.where(
+                    valid_m, 0.5 * outcomes + 0.5 * np.tanh(disc_d / 14.0), outcomes
+                )
+                val_b = np.clip(0.5 * sv + 0.5 * soft_out, -1.0, 1.0).astype(np.float16)
+                mar_b = np.where(valid_m, np.tanh(disc_d / 16.0), 0.0).astype(
+                    np.float16
+                )
+                hm_b = valid_m.astype(np.uint8)
+            else:
+                val_b = np.clip(0.5 * sv + 0.5 * outcomes, -1.0, 1.0).astype(np.float16)
+                mar_b = np.where(valid_m, np.tanh(disc_d / 16.0), 0.0).astype(
+                    np.float16
+                )
+                hm_b = valid_m.astype(np.uint8)
         me_l.append(me_b)
         opp_l.append(opp_b)
         val_l.append(val_b)
@@ -513,26 +587,32 @@ def train_supervised(args):
         val_opp = torch.from_numpy(vopp_u64.view(np.int64)).to(device)
         val_v = torch.from_numpy(np.asarray(v[va_idx], dtype=np.float32)).to(device)
 
-        n = len(tr_idx)
-        me_b = np.empty(n, dtype=np.uint64)
-        opp_b = np.empty(n, dtype=np.uint64)
-        val_b = np.empty(n, dtype=np.float16)
-        for s in range(0, n, 262144):
-            e = min(s + 262144, n)
-            idx = tr_idx[s:e]
-            xb = np.asarray(x[idx])
-            me_b[s:e] = _pack_u64(xb[:, 0])
-            opp_b[s:e] = _pack_u64(xb[:, 1])
-            tb = np.asarray(t[idx], dtype=np.float32)
-            val_b[s:e] = (
-                0.5 * (np.asarray(v[idx], dtype=np.float32) + tb[:, 64])
-            ).astype(np.float16)
-        t_me_l.append(me_b)
-        t_opp_l.append(opp_b)
-        t_val_l.append(val_b)
-        t_mar_l.append(np.zeros(n, dtype=np.float16))
-        t_hm_l.append(np.zeros(n, dtype=np.uint8))
-        print(f"loaded duel train={n:,}, val={len(va_idx):,}", flush=True)
+        if args.target not in ("disc", "disc_tanh"):
+            n = len(tr_idx)
+            me_b = np.empty(n, dtype=np.uint64)
+            opp_b = np.empty(n, dtype=np.uint64)
+            val_b = np.empty(n, dtype=np.float16)
+            for s in range(0, n, 262144):
+                e = min(s + 262144, n)
+                idx = tr_idx[s:e]
+                xb = np.asarray(x[idx])
+                me_b[s:e] = _pack_u64(xb[:, 0])
+                opp_b[s:e] = _pack_u64(xb[:, 1])
+                tb = np.asarray(t[idx], dtype=np.float32)
+                val_b[s:e] = (
+                    0.5 * (np.asarray(v[idx], dtype=np.float32) + tb[:, 64])
+                ).astype(np.float16)
+            t_me_l.append(me_b)
+            t_opp_l.append(opp_b)
+            t_val_l.append(val_b)
+            t_mar_l.append(np.zeros(n, dtype=np.float16))
+            t_hm_l.append(np.zeros(n, dtype=np.uint8))
+            print(f"loaded duel train={n:,}, val={len(va_idx):,}", flush=True)
+        else:
+            print(
+                f"loaded duel val={len(va_idx):,} (skipping train for {args.target})",
+                flush=True,
+            )
 
     if args.replay:
         rp = Path(args.replay)
@@ -549,10 +629,32 @@ def train_supervised(args):
                 xb = planes[s:e]
                 me_b[s:e] = _pack_u64(xb[:, 0])
                 opp_b[s:e] = _pack_u64(xb[:, 1])
-            val_b = outcomes.astype(np.float16)
-            valid_m = ~np.isnan(margins)
-            mar_b = np.where(valid_m, np.tanh(margins * 4.0), 0.0).astype(np.float16)
-            hm_b = valid_m.astype(np.uint8)
+            valid_m = np.isfinite(margins)
+            disc_d = np.where(valid_m, margins * 64.0, 0.0)
+            if args.target == "disc":
+                me_b, opp_b, disc_d = me_b[valid_m], opp_b[valid_m], disc_d[valid_m]
+                val_b = (disc_d / 10.0).astype(np.float16)
+                mar_b = np.tanh(disc_d / 16.0).astype(np.float16)
+                hm_b = np.ones(len(me_b), dtype=np.uint8)
+            elif args.target == "disc_tanh":
+                me_b, opp_b, disc_d = me_b[valid_m], opp_b[valid_m], disc_d[valid_m]
+                val_b = np.tanh(disc_d / 14.0).astype(np.float16)
+                mar_b = np.tanh(disc_d / 16.0).astype(np.float16)
+                hm_b = np.ones(len(me_b), dtype=np.uint8)
+            elif args.target == "wdl_soft":
+                val_b = np.where(
+                    valid_m, 0.5 * outcomes + 0.5 * np.tanh(disc_d / 14.0), outcomes
+                ).astype(np.float16)
+                mar_b = np.where(valid_m, np.tanh(disc_d / 16.0), 0.0).astype(
+                    np.float16
+                )
+                hm_b = valid_m.astype(np.uint8)
+            else:
+                val_b = outcomes.astype(np.float16)
+                mar_b = np.where(valid_m, np.tanh(margins * 4.0), 0.0).astype(
+                    np.float16
+                )
+                hm_b = valid_m.astype(np.uint8)
         if val_keys:
             keep = ~np.isin(_split_key(me_b, opp_b), list(val_keys))
             me_b, opp_b, val_b, mar_b, hm_b = (
@@ -570,7 +672,9 @@ def train_supervised(args):
         print(f"loaded replay train={len(me_b):,}", flush=True)
 
     if args.sp_shards:
-        sp = _load_sp_npz_shards(args.sp_shards, val_keys, args.max_sp_positions)
+        sp = _load_sp_npz_shards(
+            args.sp_shards, args.target, val_keys, args.max_sp_positions
+        )
         t_me_l.append(sp["me"])
         t_opp_l.append(sp["opp"])
         t_val_l.append(sp["val"])
@@ -580,7 +684,7 @@ def train_supervised(args):
     ab_pool = None
     ab_val = None
     if args.ab_data:
-        ab_tr, ab_va = _load_ab_shards(args.ab_data, args.lam, val_keys)
+        ab_tr, ab_va = _load_ab_shards(args.ab_data, args.lam, args.target, val_keys)
         ab_pool = {
             "me": torch.from_numpy(ab_tr["me"].view(np.int64)).to(device),
             "opp": torch.from_numpy(ab_tr["opp"].view(np.int64)).to(device),
@@ -610,7 +714,7 @@ def train_supervised(args):
             "need at least one of --ab-data, --duel, --replay, --sp-shards"
         )
 
-    model = PatternNnue(args.width, args.h1, args.h2, N_BUCKETS).to(device)
+    model = PatternNnue(args.width, args.h1, args.h2, args.buckets).to(device)
     if args.init:
         ckpt = torch.load(args.init, map_location=device, weights_only=True)
         sd = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
@@ -619,8 +723,8 @@ def train_supervised(args):
     n_params = sum(p.numel() for p in model.parameters())
     print(
         f"PatternNnue(width={args.width}, h1={args.h1}, h2={args.h2}, "
-        f"buckets={N_BUCKETS}) params={n_params:,} loss={args.loss} lam={args.lam} "
-        f"teacher_frac={args.teacher_frac}",
+        f"buckets={args.buckets}) params={n_params:,} target={args.target} "
+        f"loss={args.loss} lam={args.lam} teacher_frac={args.teacher_frac}",
         flush=True,
     )
 
@@ -645,7 +749,7 @@ def train_supervised(args):
     syms = [g.rot90(k).flatten() for g in (grid, grid.T) for k in range(4)]
     rng = torch.Generator(device=device).manual_seed(args.seed + 1)
 
-    def eval_split(me_s, opp_s, v_s, fake_quant: bool) -> float:
+    def eval_split(me_s, opp_s, v_s, fake_quant: bool, linear: bool = False) -> float:
         mses = []
         with torch.no_grad():
             for s in range(0, len(me_s), 4096):
@@ -653,7 +757,8 @@ def train_supervised(args):
                 me = _unpack_u64(me_s[s:e], shifts)
                 opp = _unpack_u64(opp_s[s:e], shifts)
                 _, vraw, _ = model(me, opp, fake_quant=fake_quant)
-                mses.append(F.mse_loss(torch.tanh(vraw.float()), v_s[s:e]))
+                pred = vraw.float() if linear else torch.tanh(vraw.float())
+                mses.append(F.mse_loss(pred, v_s[s:e]))
         return torch.stack(mses).mean().item()
 
     def evaluate(fake_quant: bool = True):
@@ -663,7 +768,14 @@ def train_supervised(args):
             out_m["duel_mse"] = round(eval_split(val_me, val_opp, val_v, fake_quant), 5)
         if ab_val is not None:
             out_m["ab_mse"] = round(
-                eval_split(ab_val["me"], ab_val["opp"], ab_val["val"], fake_quant), 5
+                eval_split(
+                    ab_val["me"],
+                    ab_val["opp"],
+                    ab_val["val"],
+                    fake_quant,
+                    linear=(args.target == "disc"),
+                ),
+                5,
             )
         model.train()
         return out_m
@@ -714,7 +826,9 @@ def train_supervised(args):
             ):
                 _, vraw, mhat = model(me, opp, fake_quant=fake_quant)
             vf = vraw.float()
-            if args.loss == "bce":
+            if args.target == "disc":
+                val_loss = F.huber_loss(vf, v, delta=2.0)
+            elif args.loss == "bce":
                 # tanh(x) = 2*sigmoid(2x) - 1; BCE avoids vanishing gradients.
                 val_loss = F.binary_cross_entropy_with_logits(
                     2.0 * vf, (0.5 * (v + 1.0)).clamp(0.0, 1.0)
@@ -750,7 +864,11 @@ def train_supervised(args):
                     dict(
                         model=model.state_dict(),
                         config=dict(
-                            width=args.width, h1=args.h1, h2=args.h2, buckets=N_BUCKETS
+                            width=args.width,
+                            h1=args.h1,
+                            h2=args.h2,
+                            buckets=args.buckets,
+                            target=args.target,
                         ),
                         metrics=row,
                     ),
@@ -765,7 +883,7 @@ def train_supervised(args):
                     validation=ev,
                     architecture=(
                         f"PatternNnue(46 pats, 61389 states, W={args.width}, "
-                        f"H1={args.h1}, H2={args.h2}, 8 buckets)"
+                        f"H1={args.h1}, H2={args.h2}, {args.buckets} buckets)"
                     ),
                     format="PNN1 v1 int8-emb",
                     size_kb=info["kb"],
@@ -798,6 +916,7 @@ def main():
     tr.add_argument("--width", type=int, default=48)
     tr.add_argument("--h1", type=int, default=64)
     tr.add_argument("--h2", type=int, default=32)
+    tr.add_argument("--buckets", type=int, default=N_BUCKETS)
     tr.add_argument("--steps", type=int, default=30000)
     tr.add_argument("--batch", type=int, default=4096)
     tr.add_argument("--lr", type=float, default=1.5e-3)
@@ -806,6 +925,9 @@ def main():
     tr.add_argument("--teacher-frac", type=float, default=0.15)
     tr.add_argument("--margin-weight", type=float, default=0.25)
     tr.add_argument("--qat-frac", type=float, default=0.65)
+    tr.add_argument(
+        "--target", choices=("wdl", "wdl_soft", "disc", "disc_tanh"), default="wdl"
+    )
     tr.add_argument("--loss", choices=("mse", "bce"), default="mse")
     tr.add_argument("--seed", type=int, default=42)
     a = p.parse_args()

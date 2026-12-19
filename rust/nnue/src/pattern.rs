@@ -620,7 +620,12 @@ impl PatternNnue {
 
     #[inline(always)]
     fn bucket(&self, discs: u8) -> usize {
-        (usize::from(discs.saturating_sub(4)) / 8).min(self.buckets - 1)
+        let d = usize::from(discs.saturating_sub(4));
+        if self.buckets == 8 {
+            (d / 8).min(7)
+        } else {
+            (d * self.buckets / 60).min(self.buckets - 1)
+        }
     }
 
     /// Fused quantized `screlu -> fc1 -> relu -> fc2 -> relu -> val + skip`

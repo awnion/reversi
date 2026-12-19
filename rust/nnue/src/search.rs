@@ -200,10 +200,29 @@ pub fn search_position(
 /// Search `(me, opp)` to `depth` on this thread, without a time limit (data
 /// generation, tests).
 pub fn search_depth(net: &Nnue, tt: &Tt, me: u64, opp: u64, depth: i32) -> SearchResult {
+    search_depth_cfg(net, tt, me, opp, depth, true)
+}
+
+/// Search `(me, opp)` to `depth` without Multi-ProbCut (for unbiased MPC
+/// calibration).
+pub fn search_depth_raw(net: &Nnue, tt: &Tt, me: u64, opp: u64, depth: i32) -> SearchResult {
+    search_depth_cfg(net, tt, me, opp, depth, false)
+}
+
+fn search_depth_cfg(
+    net: &Nnue,
+    tt: &Tt,
+    me: u64,
+    opp: u64,
+    depth: i32,
+    use_mpc: bool,
+) -> SearchResult {
     tt.new_search();
     let stop = AtomicBool::new(false);
     let sh = Shared { net, tt, stop: &stop, clock: || 0., deadline: f64::INFINITY };
-    Searcher::new(sh).think(
+    let mut s = Searcher::new(sh);
+    s.use_mpc = use_mpc;
+    s.think(
         me,
         opp,
         Limits { max_depth: depth, soft_deadline: f64::INFINITY, unstable_deadline: f64::INFINITY },
@@ -259,6 +278,7 @@ pub struct Searcher<'a> {
     killers: [[u8; 2]; MAX_PLY + 2],
     /// Helper thread index (0 = main thread), used for Lazy SMP diversity.
     helper: usize,
+    use_mpc: bool,
     pub nodes: u64,
     next_check: u64,
     aborted: bool,
@@ -274,6 +294,7 @@ impl<'a> Searcher<'a> {
             history: [[0; 64]; 2],
             killers: [[NO_MOVE; 2]; MAX_PLY + 2],
             helper: 0,
+            use_mpc: true,
             nodes: 0,
             next_check: CHECK_EVERY,
             aborted: false,
@@ -556,7 +577,7 @@ impl<'a> Searcher<'a> {
 
         // Multi-ProbCut (MPC) on zero-window non-exact nodes, calibrated on
         // same-parity depth pairs.
-        if !pv && !exact && depth >= 3 && alpha.abs() < WIN - 1200 {
+        if self.use_mpc && !pv && !exact && depth >= 3 && alpha.abs() < WIN - 1200 {
             if let Some(cut) = self.probcut(me, opp, ply, depth, alpha, beta) {
                 return cut;
             }
