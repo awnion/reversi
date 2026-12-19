@@ -198,8 +198,8 @@ Data: [Positions with exact results](#positions-with-exact-results).
 ### v3.1: second pattern network
 
 - The engine is the same as v3. Only the network is different.
-- The network is the second w48 network (`pnnue-v2-w48`). It has a value
-  output only. The browser uses this network.
+- The network is the second w48 network (`pnnue-v2-w48`). The engine uses
+  only its value output. The browser uses this network.
 - Its error is smaller than the error of the first network: 0.3260 against
   0.3303. After the conversion to 8-bit integers, the error is 0.3268. For
   the first network it was 0.3424.
