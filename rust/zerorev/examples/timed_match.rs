@@ -253,6 +253,7 @@ fn main() {
     let parallel = opt("--parallel", 8.) as usize;
     let plies = opt("--plies", 8.) as u32;
     let seed = opt("--seed", 0.) as u64;
+    assert!(threads > 0 && pairs > 0 && parallel > 0, "--threads, --pairs, --parallel: at least 1");
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let names: Vec<&String> = names.into_iter().filter(|a| a.parse::<f64>().is_err()).collect();
     let [a, b] = names[..] else {

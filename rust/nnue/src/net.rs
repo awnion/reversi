@@ -2,7 +2,7 @@
 //! hidden layer inference.
 //!
 //! The first layer maps 128 binary inputs (own discs, opponent discs) to
-//! `width` sums, stored in `i16` scaled by `QA = 256`. It is applied twice
+//! `width` sums, stored in `i16` scaled by `QA = 512`. It is applied twice
 //! with the same weights: once from the side to move's point of view and once
 //! from the opponent's. Both sums are kept per position and updated by the
 //! few squares a move changes (using precomputed `own - other` rows, so
@@ -249,8 +249,10 @@ impl SquareNnue {
         }
         let (acc_b, _) = tensor(&store, "acc.bias")?;
         let (hidden_w_raw, shape) = tensor(&store, "hidden.0.weight")?;
-        let hidden = shape[0];
-        if shape != [hidden, 2 * width] || hidden > MAX_HIDDEN {
+        let &[hidden, _] = shape else {
+            return Err(format!("hidden.0.weight has shape {shape:?}"));
+        };
+        if shape != [hidden, 2 * width] || hidden > MAX_HIDDEN || hidden == 0 || width == 0 {
             return Err(format!("hidden.0.weight has shape {shape:?}"));
         }
         let (hidden_b_raw, _) = tensor(&store, "hidden.0.bias")?;
@@ -264,6 +266,16 @@ impl SquareNnue {
             return Err(format!("policy.weight has shape {shape:?}"));
         }
         let (policy_b, _) = tensor(&store, "policy.bias")?;
+        for (name, bias, len) in [
+            ("acc.bias", acc_b, width),
+            ("hidden.0.bias", hidden_b_raw, hidden),
+            ("value.bias", value_b, 1),
+            ("policy.bias", policy_b, 64),
+        ] {
+            if bias.len() != len {
+                return Err(format!("{name} has {} values, expected {len}", bias.len()));
+            }
+        }
 
         // acc.weight is [width][128]: column `sq` is an own disc, `64 + sq`
         // an opponent disc.

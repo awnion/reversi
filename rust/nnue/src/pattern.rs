@@ -451,6 +451,9 @@ impl PatternNnue {
         if width > MAX_W || h1 > MAX_H1 || h2 > MAX_H2 {
             return Err(format!("PNN dims ({width}, {h1}, {h2}) exceed limits"));
         }
+        if width == 0 || h1 == 0 || h2 == 0 || buckets == 0 {
+            return Err(format!("PNN dims ({width}, {h1}, {h2}), {buckets} buckets: zero"));
+        }
         if pairwise && !width.is_multiple_of(2) {
             return Err(format!("pairwise PNN2 requires even width, got {width}"));
         }

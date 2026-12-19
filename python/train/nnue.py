@@ -117,8 +117,11 @@ def batch_loss(model, data, idx, lam, policy_weight, shifts, sym=None):
         perm, inv = sym
         x = x[:, :, perm]
         move = torch.where(move < 64, inv[move.clamp(max=63)], move)
-    target = lam * torch.tanh(data["score"][idx] / 1000) + (1 - lam) * torch.sign(
-        data["result"][idx]
+    score = torch.tanh(data["score"][idx] / 1000)
+    result = data["result"][idx]
+    # -128: the game went on with a random move, the outcome says nothing.
+    target = torch.where(
+        result == -128, score, lam * score + (1 - lam) * torch.sign(result)
     )
     logits, value = model(x)
     value = torch.tanh(value)

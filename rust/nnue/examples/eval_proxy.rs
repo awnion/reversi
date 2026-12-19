@@ -79,6 +79,7 @@ fn cmd_build(args: &[String]) {
         .and_then(|v| v.split_once(".."))
         .map(|(a, b)| (a.parse::<u32>().unwrap(), b.parse::<u32>().unwrap()))
         .unwrap_or((14, 18));
+    assert!(emp_lo <= emp_hi && emp_hi <= 60, "--empties {emp_lo}..{emp_hi}");
     let extra_boards: Vec<(u64, u64)> = match get("--extra-boards") {
         Some(path) => {
             let raw = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -223,6 +224,7 @@ fn cmd_score(args: &[String]) {
     let raw = std::fs::read(data_path).expect("read proxy data");
     assert_eq!(raw.len() % 20, 0);
     let n = raw.len() / 20;
+    assert!(n > 0, "{data_path}: no positions");
     let mut positions = Vec::with_capacity(n);
     for chunk in raw.chunks_exact(20) {
         let me = u64::from_le_bytes(chunk[0..8].try_into().unwrap());
@@ -301,8 +303,10 @@ fn cmd_score(args: &[String]) {
             / nf)
             .sqrt();
         // Also time pure eval_ply without refresh on 200k calls.
-        let mut stacks: Vec<_> = positions[..64]
+        let mut stacks: Vec<_> = positions
             .iter()
+            .cycle()
+            .take(64)
             .map(|&(me, opp, _)| {
                 let mut s = net.new_stack(2);
                 net.refresh_ply(&mut s, 0, me, opp);
