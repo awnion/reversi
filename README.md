@@ -18,11 +18,11 @@ threads where the page allows it:
 | ZeroRev 6×48 | MCTS with the deeper self-play network |
 | NueRev | MCTS with a pair of sparse disc accumulators and a dense hidden layer |
 | Int8Rev | MCTS with quantized 4×32 convolutions and dense layers |
+| Gladiator0 | ZeroRev's engine with frozen weights from step 1 239 000 *(removed from the UI; still available as `gladiator0`)* |
 
-Gladiator0 remains available to scripts as `gladiator0`. The two students
-learned from ZeroRev 6×48 at step 3 044 220. NueRev rebuilds its accumulators
-at each leaf. Int8Rev packs the exported weights as signed bytes on load,
-uses unsigned activations and sums products in 32-bit integers.
+The two students learned from ZeroRev 6×48 at step 3 044 220. NueRev rebuilds
+its accumulators at each leaf. Int8Rev packs the exported weights as signed
+bytes on load, uses unsigned activations and sums products in 32-bit integers.
 
 For a native round robin with the embedded weights, run
 `cargo run --release -p reversi_zerorev --example student_match -- 32 64 10`
