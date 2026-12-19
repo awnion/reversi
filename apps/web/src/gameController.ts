@@ -9,8 +9,7 @@ import {
 } from '@reversi/core';
 
 export type PlayerConfig =
-  | { type: 'human' }
-  | { type: 'bot'; player: BotPlayer; thinkMs: number };
+  { type: 'human' } | { type: 'bot'; player: BotPlayer; thinkMs: number };
 
 export class GameController {
   private _state: GameState;

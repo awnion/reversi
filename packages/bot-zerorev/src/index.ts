@@ -45,12 +45,7 @@ function toBitboards(state: GameState) {
 
 /** The networks embedded in the engine. */
 export type ZeroRevNetwork =
-  | 'champion'
-  | 'gladiator0'
-  | 'ramo0'
-  | 'zerorev6x48'
-  | 'nuerev'
-  | 'int8rev';
+  'champion' | 'gladiator0' | 'ramo0' | 'zerorev6x48' | 'nuerev' | 'int8rev';
 
 export interface ZeroRevOptions {
   /** Threads to search on, where the page allows it. Default: one. */
