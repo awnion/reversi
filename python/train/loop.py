@@ -885,6 +885,7 @@ def _record_champion(
             {
                 "run": WEIGHTS_DIR.name,
                 "date": now.date().isoformat(),
+                "time": now.isoformat(timespec="seconds"),
                 "loss": entry["loss"],
                 "win_rate": entry["win_rate"],
                 # Training resumes from the champion and continues from here.
