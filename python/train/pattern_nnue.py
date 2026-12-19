@@ -1072,7 +1072,9 @@ def train_supervised(args):
             print(json.dumps(row), flush=True)
             metric_key = "ab_mse" if "ab_mse" in ev else "duel_mse"
             score = ev.get(metric_key, math.inf)
-            if score < best and (step > 0 or not args.init):
+            improved = score < best and (step > 0 or not args.init)
+            fallback_final = not ev and step == args.steps
+            if improved or fallback_final:
                 best = score
                 info = export_pnn1(model, out)
                 torch.save(
@@ -1178,8 +1180,8 @@ def run_loop(args):
         if gen0_pt.exists():
             shutil.copy2(gen0_pt, best_pt)
 
-    existing = sorted(run.glob("gen[0-9][0-9][0-9].bin"))
-    gen = max(int(p.stem[3:]) for p in existing)
+    done_markers = sorted(run.glob("gen[0-9][0-9][0-9].done"))
+    gen = max((int(p.stem[3:]) for p in done_markers), default=0)
     if args.proxy_bin and args.proxy_data and gen == 0:
         record(
             dict(
@@ -1233,6 +1235,9 @@ def run_loop(args):
 
         nxt_bin = run / f"gen{gen + 1:03d}.bin"
         nxt_pt = run / f"gen{gen + 1:03d}.pt"
+        for stale in (nxt_bin, nxt_pt, nxt_bin.with_suffix(".json")):
+            if stale.exists():
+                stale.unlink()
         train_args = argparse.Namespace(
             replay=args.replay,
             duel=args.duel,
@@ -1344,6 +1349,7 @@ def run_loop(args):
                 shutil.copy2(nxt_pt, best_pt)
             record(dict(gen=gen + 1, kind="promote", score=m_prev["score"]))
 
+        (run / f"gen{gen + 1:03d}.done").write_text("ok\n")
         gen += 1
 
 

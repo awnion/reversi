@@ -29,18 +29,18 @@ fn main() {
     let net = Nnue::load(&std::fs::read(&path).unwrap()).unwrap();
 
     // Collect realistic midgame positions by playing a few depth-4 moves after
-    // a random opening (so positions match real interior search distribution).
+    // a random opening so all four phase bins (10..52 discs) are covered evenly.
     let mut positions: Vec<(u64, u64, u32)> = Vec::with_capacity(n_pos);
     let tt_gen = Tt::new(8);
-    for seed in 0..(n_pos as u64 * 4) {
-        let plies = 6 + (seed % 38) as u32;
+    for seed in 0..(n_pos as u64 * 6) {
+        let plies = 4 + (seed % 43) as u32;
         let (board, black) = random_opening(plies, seed + 54321);
         let (mut me, mut opp) =
             if black { (board.black, board.white) } else { (board.white, board.black) };
         // Advance 2 realistic moves so the position is not a random opening blunder.
         for _ in 0..2 {
             let mv = moves(me, opp);
-            if mv == 0 || (!(me | opp)).count_ones() <= 14 {
+            if mv == 0 || (!(me | opp)).count_ones() <= 12 {
                 break;
             }
             let r = search_depth(&net, &tt_gen, me, opp, 4);
@@ -49,7 +49,7 @@ fn main() {
             }
         }
         let empties = (!(me | opp)).count_ones();
-        if (12..=50).contains(&empties) && moves(me, opp) != 0 {
+        if (12..=54).contains(&empties) && moves(me, opp) != 0 {
             let discs = 64 - empties;
             positions.push((me, opp, discs));
             if positions.len() >= n_pos {
@@ -140,6 +140,22 @@ fn main() {
         }
     };
 
+    // Print eval scale diagnostics (static eval std, quantiles, extreme share).
+    let mut abs_ev: Vec<i32> = rows.iter().map(|(_, s)| s[0].abs()).collect();
+    abs_ev.sort_unstable();
+    let ev_mean = rows.iter().map(|(_, s)| f64::from(s[0])).sum::<f64>() / rows.len().max(1) as f64;
+    let ev_std = (rows.iter().map(|(_, s)| (f64::from(s[0]) - ev_mean).powi(2)).sum::<f64>()
+        / rows.len().max(1) as f64)
+        .sqrt();
+    let p90 = abs_ev.get(abs_ev.len() * 90 / 100).copied().unwrap_or(0);
+    let p99 = abs_ev.get(abs_ev.len() * 99 / 100).copied().unwrap_or(0);
+    let ge8800 = abs_ev.iter().filter(|&&v| v >= WIN - 1200).count();
+    println!(
+        "Static eval scale: std={ev_std:.1}, |s| p90={p90}, p99={p99}, max={}, |s|>=8800: {ge8800}/{}",
+        abs_ev.last().copied().unwrap_or(0),
+        abs_ev.len()
+    );
+
     print_table("ALL", &rows);
     for (label, lo, hi) in [
         ("phase 0 (discs 10..23)", 10u32, 23u32),
@@ -153,8 +169,8 @@ fn main() {
 
     // Endgame WLD calibration: shallow d1 in {2, 4} vs exact WLD at 10..15 empties.
     let mut eg_pos = Vec::new();
-    for seed in 0..4000u64 {
-        let plies = 47 + (seed % 6) as u32;
+    for seed in 0..6000u64 {
+        let plies = 44 + (seed % 6) as u32;
         let (b, blk) = random_opening(plies, seed + 99999);
         let (mut me, mut opp) = if blk { (b.black, b.white) } else { (b.white, b.black) };
         if moves(me, opp) != 0 {
