@@ -1,7 +1,8 @@
 # Reversi
 
 [Reversi (Othello)](https://en.wikipedia.org/wiki/Reversi) in the browser, against
-six bots, including four neural networks.
+six bots, including four neural networks. Play it at
+[lirev.pages.dev](https://lirev.pages.dev).
 
 ![ZeroRev (black) against Minimax, with analysis on](docs/screenshot.png)
 
