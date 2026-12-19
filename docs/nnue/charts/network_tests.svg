@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 906" width="880" height="906" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="905" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Networks for v4</text>
+  <text x="24.0" y="51.0" class="m">100 ms for each move, 1 thread. Point: Elo difference. Line: 95 % interval.</text>
+  <text x="400.0" y="879.0" class="m" text-anchor="middle">−60</text>
+  <text x="438.6" y="879.0" class="m" text-anchor="middle">−40</text>
+  <text x="477.1" y="879.0" class="m" text-anchor="middle">−20</text>
+  <text x="515.7" y="879.0" class="m" text-anchor="middle">0</text>
+  <text x="554.3" y="879.0" class="m" text-anchor="middle">+20</text>
+  <text x="592.9" y="879.0" class="m" text-anchor="middle">+40</text>
+  <text x="631.4" y="879.0" class="m" text-anchor="middle">+60</text>
+  <text x="670.0" y="879.0" class="m" text-anchor="middle">+80</text>
+  <text x="400.0" y="895.0" class="m sm">0 = equal strength</text>
+  <text x="738.2" y="32.0" class="sm">interval contains 0</text>
+  <circle cx="726.2" cy="28" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="540.8" y="32.0" class="sm">interval does not contain 0</text>
+  <circle cx="528.8" cy="28.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="24.0" y="100.0" class="b">Networks with the v3 inputs (PNN1)</text>
+  <text x="278.8" y="100.0" class="m sm">against the v3.1 network, same search</text>
+  <line x1="400.0" y1="110.0" x2="400.0" y2="466.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="438.6" y1="110.0" x2="438.6" y2="466.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="477.1" y1="110.0" x2="477.1" y2="466.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="515.7" y1="110.0" x2="515.7" y2="466.0" class="s-axis" stroke-width="1.5"/>
+  <line x1="554.3" y1="110.0" x2="554.3" y2="466.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="592.9" y1="110.0" x2="592.9" y2="466.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="631.4" y1="110.0" x2="631.4" y2="466.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="670.0" y1="110.0" x2="670.0" y2="466.0" class="s-grid" stroke-width="1.0"/>
+  <text x="24.0" y="129.0">Fine-tune, 6M positions, search share 0.50</text>
+  <line x1="494.1" y1="125.0" x2="584.4" y2="125.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="539.2" cy="125.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="129.0">+12</text>
+  <text x="718.0" y="129.0" class="m sm">[−11, +36]</text>
+  <text x="856.0" y="129.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="151.0">Fine-tune, 6M positions, search share 0.25</text>
+  <line x1="510.2" y1="147.0" x2="550.3" y2="147.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="530.2" cy="147.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="151.0">+8</text>
+  <text x="718.0" y="151.0" class="m sm">[−3, +18]</text>
+  <text x="856.0" y="151.0" class="m sm" text-anchor="end">1200 games</text>
+  <text x="24.0" y="173.0">Fine-tune, 10M positions, search share 0.15</text>
+  <line x1="483.5" y1="169.0" x2="574.9" y2="169.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="529.0" cy="169.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="173.0">+7</text>
+  <text x="718.0" y="173.0" class="m sm">[−17, +31]</text>
+  <text x="856.0" y="173.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="195.0">Fine-tune, 6M positions, search share 0.65</text>
+  <line x1="473.3" y1="191.0" x2="578.2" y2="191.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="525.7" cy="191.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="195.0">+5</text>
+  <text x="718.0" y="195.0" class="m sm">[−22, +32]</text>
+  <text x="856.0" y="195.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="217.0">Fine-tune, 6M positions, search share 0.75, cross-entropy</text>
+  <line x1="475.0" y1="213.0" x2="576.7" y2="213.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="525.7" cy="213.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="217.0">+5</text>
+  <text x="718.0" y="217.0" class="m sm">[−21, +32]</text>
+  <text x="856.0" y="217.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="239.0">Random start, 24M MCTS positions</text>
+  <line x1="477.7" y1="235.0" x2="574.0" y2="235.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="525.7" cy="235.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="239.0">+5</text>
+  <text x="718.0" y="239.0" class="m sm">[−20, +30]</text>
+  <text x="856.0" y="239.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="261.0">Random start, 39M positions</text>
+  <line x1="466.3" y1="257.0" x2="585.3" y2="257.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="525.7" cy="257.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="261.0">+5</text>
+  <text x="718.0" y="261.0" class="m sm">[−26, +36]</text>
+  <text x="856.0" y="261.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="283.0">Soft win/loss target, 30 heads</text>
+  <line x1="500.3" y1="279.0" x2="545.7" y2="279.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="523.0" cy="279.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="283.0">+4</text>
+  <text x="718.0" y="283.0" class="m sm">[−8, +16]</text>
+  <text x="856.0" y="283.0" class="m sm" text-anchor="end">1200 games</text>
+  <text x="24.0" y="305.0">Disc-difference target, 30 heads</text>
+  <line x1="459.6" y1="301.0" x2="585.3" y2="301.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="522.5" cy="301.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="305.0">+4</text>
+  <text x="718.0" y="305.0" class="m sm">[−29, +36]</text>
+  <text x="856.0" y="305.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="327.0">Disc-difference target, 8 heads</text>
+  <line x1="473.9" y1="323.0" x2="571.1" y2="323.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="522.5" cy="323.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="327.0">+4</text>
+  <text x="718.0" y="327.0" class="m sm">[−22, +29]</text>
+  <text x="856.0" y="327.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="349.0">Fine-tune, 10M positions, search share 0.25, cross-entropy</text>
+  <line x1="477.7" y1="345.0" x2="560.3" y2="345.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="519.0" cy="345.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="349.0">+2</text>
+  <text x="718.0" y="349.0" class="m sm">[−20, +23]</text>
+  <text x="856.0" y="349.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="371.0">Fine-tune, 6M positions, search share 0.65, cross-entropy</text>
+  <line x1="467.1" y1="367.0" x2="564.3" y2="367.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="515.7" cy="367.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="371.0">0</text>
+  <text x="718.0" y="371.0" class="m sm">[−25, +25]</text>
+  <text x="856.0" y="371.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="393.0">Width 32, 6M positions</text>
+  <line x1="447.6" y1="389.0" x2="556.8" y2="389.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="502.4" cy="389.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="393.0">−7</text>
+  <text x="718.0" y="393.0" class="m sm">[−35, +21]</text>
+  <text x="856.0" y="393.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="415.0">Fine-tune, 10M positions, game result only</text>
+  <line x1="441.5" y1="411.0" x2="542.7" y2="411.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="492.2" cy="411.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="415.0">−12</text>
+  <text x="718.0" y="415.0" class="m sm">[−38, +14]</text>
+  <text x="856.0" y="415.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="437.0">Generation loop, generation 1</text>
+  <line x1="427.4" y1="433.0" x2="530.0" y2="433.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="478.9" cy="433.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="437.0">−19</text>
+  <text x="718.0" y="437.0" class="m sm">[−46, +7]</text>
+  <text x="856.0" y="437.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="459.0">Generation loop, generation 2</text>
+  <line x1="420.6" y1="455.0" x2="516.5" y2="455.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="468.7" cy="455.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="459.0">−24</text>
+  <text x="718.0" y="459.0" class="m sm">[−49, 0]</text>
+  <text x="856.0" y="459.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="492.0" class="b">Networks with new inputs (PNN2)</text>
+  <text x="257.2" y="492.0" class="m sm">against the v3.1 network, same search</text>
+  <line x1="400.0" y1="502.0" x2="400.0" y2="858.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="438.6" y1="502.0" x2="438.6" y2="858.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="477.1" y1="502.0" x2="477.1" y2="858.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="515.7" y1="502.0" x2="515.7" y2="858.0" class="s-axis" stroke-width="1.5"/>
+  <line x1="554.3" y1="502.0" x2="554.3" y2="858.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="592.9" y1="502.0" x2="592.9" y2="858.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="631.4" y1="502.0" x2="631.4" y2="858.0" class="s-grid" stroke-width="1.0"/>
+  <line x1="670.0" y1="502.0" x2="670.0" y2="858.0" class="s-grid" stroke-width="1.0"/>
+  <text x="24.0" y="521.0">50 patterns, width 64</text>
+  <line x1="589.3" y1="517.0" x2="638.2" y2="517.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="613.6" cy="517.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="521.0" class="b">+51</text>
+  <text x="718.0" y="521.0" class="m sm">[+38, +63]</text>
+  <text x="856.0" y="521.0" class="m sm" text-anchor="end">1000 games</text>
+  <text x="24.0" y="543.0">Pairwise, width 48</text>
+  <line x1="580.4" y1="539.0" x2="627.8" y2="539.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="604.0" cy="539.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="543.0" class="b">+46</text>
+  <text x="718.0" y="543.0" class="m sm">[+34, +58]</text>
+  <text x="856.0" y="543.0" class="m sm" text-anchor="end">1000 games</text>
+  <text x="24.0" y="565.0">Generation loop, width 64, generation 1</text>
+  <line x1="547.1" y1="561.0" x2="639.7" y2="561.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="593.0" cy="561.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="565.0" class="b">+40</text>
+  <text x="718.0" y="565.0" class="m sm">[+16, +64]</text>
+  <text x="856.0" y="565.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="587.0">Pairwise, width 64</text>
+  <line x1="565.8" y1="583.0" x2="618.1" y2="583.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="591.8" cy="583.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="587.0" class="b">+39</text>
+  <text x="718.0" y="587.0" class="m sm">[+26, +53]</text>
+  <text x="856.0" y="587.0" class="m sm" text-anchor="end">1000 games</text>
+  <text x="24.0" y="609.0">50 patterns, width 64, second layer 64</text>
+  <line x1="525.2" y1="605.0" x2="641.6" y2="605.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="583.0" cy="605.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="609.0" class="b">+35</text>
+  <text x="718.0" y="609.0" class="m sm">[+5, +65]</text>
+  <text x="856.0" y="609.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="631.0">Pairwise, width 64, second layer 64</text>
+  <line x1="524.6" y1="627.0" x2="628.5" y2="627.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="576.3" cy="627.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="631.0" class="b">+31</text>
+  <text x="718.0" y="631.0" class="m sm">[+5, +58]</text>
+  <text x="856.0" y="631.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="653.0">50 patterns, width 48, soft target</text>
+  <line x1="515.9" y1="649.0" x2="630.7" y2="649.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="572.8" cy="649.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="653.0">+30</text>
+  <text x="718.0" y="653.0" class="m sm">[0, +60]</text>
+  <text x="856.0" y="653.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="675.0">Pairwise, width 64, 80 000 steps</text>
+  <line x1="527.9" y1="671.0" x2="611.4" y2="671.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="569.5" cy="671.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="675.0" class="b">+28</text>
+  <text x="718.0" y="675.0" class="m sm">[+6, +50]</text>
+  <text x="856.0" y="675.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="697.0">50 patterns, width 48</text>
+  <line x1="543.8" y1="693.0" x2="588.5" y2="693.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="566.1" cy="693.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="697.0" class="b">+26</text>
+  <text x="718.0" y="697.0" class="m sm">[+15, +38]</text>
+  <text x="856.0" y="697.0" class="m sm" text-anchor="end">1000 games</text>
+  <text x="24.0" y="719.0">Pairwise, width 128</text>
+  <line x1="516.3" y1="715.0" x2="616.4" y2="715.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="566.0" cy="715.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="719.0">+26</text>
+  <text x="718.0" y="719.0" class="m sm">[0, +52]</text>
+  <text x="856.0" y="719.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="741.0">50 patterns, width 64, 12 heads</text>
+  <line x1="536.2" y1="737.0" x2="582.6" y2="737.0" class="s-nue" stroke-width="2.0"/>
+  <circle cx="559.3" cy="737.0" r="4.5" class="f-nue s-bg" stroke-width="2"/>
+  <text x="684.0" y="741.0" class="b">+23</text>
+  <text x="718.0" y="741.0" class="m sm">[+11, +35]</text>
+  <text x="856.0" y="741.0" class="m sm" text-anchor="end">1000 games</text>
+  <text x="24.0" y="763.0">50 patterns, width 64, soft target</text>
+  <line x1="494.3" y1="759.0" x2="611.4" y2="759.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="552.5" cy="759.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="763.0">+19</text>
+  <text x="718.0" y="763.0" class="m sm">[−11, +50]</text>
+  <text x="856.0" y="763.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="785.0">46 patterns, width 48</text>
+  <line x1="495.3" y1="781.0" x2="590.2" y2="781.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="542.5" cy="781.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="785.0">+14</text>
+  <text x="718.0" y="785.0" class="m sm">[−11, +39]</text>
+  <text x="856.0" y="785.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="807.0">Pairwise, width 64, 85 % alpha-beta data</text>
+  <line x1="497.0" y1="803.0" x2="588.2" y2="803.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="542.5" cy="803.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="807.0">+14</text>
+  <text x="718.0" y="807.0" class="m sm">[−10, +38]</text>
+  <text x="856.0" y="807.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="829.0">50 patterns, width 96</text>
+  <line x1="487.8" y1="825.0" x2="590.7" y2="825.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="539.2" cy="825.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="829.0">+12</text>
+  <text x="718.0" y="829.0" class="m sm">[−14, +39]</text>
+  <text x="856.0" y="829.0" class="m sm" text-anchor="end">200 games</text>
+  <text x="24.0" y="851.0">Pairwise, width 96</text>
+  <line x1="450.5" y1="847.0" x2="567.4" y2="847.0" class="s-neutral" stroke-width="2.0"/>
+  <circle cx="509.0" cy="847.0" r="3.5" class="f-bg s-neutral" stroke-width="2"/>
+  <text x="684.0" y="851.0">−4</text>
+  <text x="718.0" y="851.0" class="m sm">[−34, +27]</text>
+  <text x="856.0" y="851.0" class="m sm" text-anchor="end">200 games</text>
+</svg>

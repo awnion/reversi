@@ -75,6 +75,60 @@ random run did not use ZeroRev.
 
 Data: [Self-play generations](#self-play-generations).
 
+## Work on v4
+
+Version v4 is not complete. Each test in this section compares one change
+with the engine or the network before it. The tests ran on the training
+server. Data: [Tests for v4](#tests-for-v4).
+
+### Search
+
+![Elo of each search change against the engine before it](docs/nnue/charts/search_tests.svg)
+
+- The faster engine has faster board functions, an evaluation with integers
+  only, and a transposition table with 4 entries in each slot.
+- Two of its three builds got approximately 30 Elo more than the v3.1
+  engine. The interval of one of them does not contain 0.
+- The v4 engine is the result of these builds.
+- The other search changes did not give a clear gain. The interval of each
+  test contains 0.
+
+### Networks
+
+![Elo of each network against the v3.1 network](docs/nnue/charts/network_tests.svg)
+
+- PNN1 is the network format of v3. More positions, other targets and more
+  heads did not make a PNN1 network stronger than v3.1. A network that
+  started from random weights and learned from 39 million positions is equal
+  to v3.1, which learned from 16 million.
+- PNN2 is a new format. It has 50 pattern instances in 12 groups, and
+  16 inputs that describe the full board. All PNN2 networks with
+  1 000 games are stronger than v3.1.
+- "Pairwise" networks multiply pairs of values, as Stockfish does. Their
+  evaluation is faster. The pairwise network with a width of 48 has a file
+  size of 6.8 MB.
+- The target of a network is a mix of the search score and the result of
+  the game. "Search share" is the part of the search score in this mix.
+- A test with 200 games is not sufficient to select a network. One network
+  had +58 Elo after 200 games and +23 Elo after 1 000 games.
+
+![Correct winner on exact positions against Elo](docs/nnue/charts/exact.svg)
+
+The solver gave the exact result of 60 000 positions. The v3.1 network
+finds the winner in 91.98 % of them. The best PNN1 network finds 92.35 %,
+and the best PNN2 network finds 93.21 %. The small gain of the PNN1 networks
+on this set did not give more points in matches.
+Data: [Positions with exact results](#positions-with-exact-results).
+
+### Open points
+
+- The browser uses many threads. The tests with 8 threads have too few games
+  to show a difference.
+- The tests at 500 ms have 60 games each. Their intervals are wide.
+- The v4 engine with a PNN2 network played against the v3.1 engine with the
+  v3.1 network. It got 60.8 % of the points at 100 ms (200 games) and 60.0 %
+  at 500 ms (40 games).
+
 ## Versions
 
 ### v0: first engine
@@ -133,6 +187,14 @@ Data: [Self-play generations](#self-play-generations).
 - At 100 ms for each move, the smaller error did not give more points. The
   results of v3 and v3.1 are equal within the error of the measurement.
 
+### v4: in progress
+
+- Engine: faster board functions, an evaluation with integers only, and a
+  transposition table with 4 entries in each slot.
+- Network: the PNN2 format. The engine reads PNN1 files also.
+- A new tool measures a network on positions with exact results.
+- The network for the browser is not selected. See [Work on v4](#work-on-v4).
+
 ## Data
 
 ### Timed matches
@@ -167,6 +229,120 @@ Data: [Self-play generations](#self-play-generations).
 | v3.1 Pattern-NNUE w48, second network | Pattern w48 v2, alpha-beta | 100 | ZeroRev 6×48, MCTS | 200 | 86.5 % | +323 [+266, +397] | 11.9 | 2137 k positions/s |
 | v3.1 Pattern-NNUE w48, second network | Pattern w48 v2, alpha-beta | 100 | NueRev v0 network, MCTS | 200 | 71.5 % | +160 [+121, +203] | 11.9 | 1920 k positions/s |
 <!-- /auto:matches -->
+
+### Tests for v4
+
+- Machine: the training server, 48 cores. Each engine uses 1 thread unless
+  the table shows a different number. 8 to 20 games run at the same time.
+- The program and the openings are the same as in
+  [Timed matches](#timed-matches).
+- A test with more than 200 games is the sum of two matches with different
+  openings.
+- The raw records are in
+  [docs/nnue/experiments.jsonl](docs/nnue/experiments.jsonl).
+
+<!-- auto:tests -->
+| Test | Change | Opponent | ms | Threads | Games | Points | Elo [95 %] | Depth | Opponent depth |
+|---|---|---|---:|---:|---:|---:|---|---:|---:|
+| Engine | Build 1 | v3.1 engine, same network | 100 | 1 | 200 | 54.5 % | +31 [−4, +68] | 12.5 | 11.9 |
+| Engine | Build 3 | v3.1 engine, same network | 100 | 1 | 200 | 54.0 % | +28 [+1, +55] | 12.7 | 12.0 |
+| Engine | Build 2 | v3.1 engine, same network | 100 | 1 | 200 | 50.5 % | +4 [−19, +26] | 12.8 | 11.9 |
+| Search | More time for each move (0.72 / 0.90) | v4 engine, same network | 100 | 1 | 200 | 52.8 % | +19 [−7, +46] | 12.7 | 12.6 |
+| Search | Network move order from depth 4, time 0.75 / 0.92 | v4 engine, same network | 100 | 1 | 200 | 52.5 % | +17 [−7, +42] | 12.9 | 12.5 |
+| Search | Selective win/loss search, earlier exact search | v4 engine, same network | 100 | 1 | 200 | 52.5 % | +17 [−9, +44] | 13.2 | 12.7 |
+| Search | Multi-ProbCut in 4 phases, 1.45 σ | v4 engine, same network | 100 | 1 | 200 | 51.5 % | +10 [−19, +40] | 13.6 | 12.6 |
+| Search | Multi-ProbCut in 4 phases, 1.80 σ | v4 engine, same network | 100 | 1 | 200 | 50.2 % | +2 [−27, +30] | 13.1 | 12.6 |
+| Search | Multi-ProbCut in 4 phases, 2.20 σ | v4 engine, same network | 100 | 1 | 200 | 47.8 % | −16 [−42, +11] | 12.6 | 12.6 |
+| PNN1 network | Fine-tune, 6M positions, search share 0.50 | v3.1 network, same search | 100 | 1 | 200 | 51.7 % | +12 [−11, +36] | 13.2 | 13.1 |
+| PNN1 network | Fine-tune, 6M positions, search share 0.25 | v3.1 network, same search | 100 | 1 | 1200 | 51.1 % | +8 [−3, +18] | 12.8 | 12.7 |
+| PNN1 network | Fine-tune, 10M positions, search share 0.15 | v3.1 network, same search | 100 | 1 | 200 | 51.0 % | +7 [−17, +31] | 13.2 | 13.1 |
+| PNN1 network | Fine-tune, 6M positions, search share 0.65 | v3.1 network, same search | 100 | 1 | 200 | 50.7 % | +5 [−22, +32] | 13.1 | 13.0 |
+| PNN1 network | Fine-tune, 6M positions, search share 0.75, cross-entropy | v3.1 network, same search | 100 | 1 | 200 | 50.7 % | +5 [−21, +32] | 13.3 | 13.2 |
+| PNN1 network | Random start, 24M MCTS positions | v3.1 network, same search | 100 | 1 | 200 | 50.7 % | +5 [−20, +30] | 13.1 | 13.0 |
+| PNN1 network | Random start, 39M positions | v3.1 network, same search | 100 | 1 | 200 | 50.7 % | +5 [−26, +36] | 12.5 | 12.6 |
+| PNN1 network | Soft win/loss target, 30 heads | v3.1 network, same search | 100 | 1 | 1200 | 50.5 % | +4 [−8, +16] | 12.2 | 12.5 |
+| PNN1 network | Disc-difference target, 30 heads | v3.1 network, same search | 100 | 1 | 200 | 50.5 % | +4 [−29, +36] | 12.8 | 12.8 |
+| PNN1 network | Disc-difference target, 8 heads | v3.1 network, same search | 100 | 1 | 200 | 50.5 % | +4 [−22, +29] | 12.7 | 12.7 |
+| PNN1 network | Fine-tune, 10M positions, search share 0.25, cross-entropy | v3.1 network, same search | 100 | 1 | 200 | 50.2 % | +2 [−20, +23] | 13.2 | 13.1 |
+| PNN1 network | Fine-tune, 6M positions, search share 0.65, cross-entropy | v3.1 network, same search | 100 | 1 | 200 | 50.0 % | 0 [−25, +25] | 13.1 | 13.0 |
+| PNN1 network | Width 32, 6M positions | v3.1 network, same search | 100 | 1 | 200 | 49.0 % | −7 [−35, +21] | 13.2 | 13.0 |
+| PNN1 network | Fine-tune, 10M positions, game result only | v3.1 network, same search | 100 | 1 | 200 | 48.2 % | −12 [−38, +14] | 13.2 | 13.0 |
+| PNN1 network | Generation loop, generation 1 | v3.1 network, same search | 100 | 1 | 200 | 47.2 % | −19 [−46, +7] | 12.5 | 12.7 |
+| PNN1 network | Generation loop, generation 2 | v3.1 network, same search | 100 | 1 | 200 | 46.5 % | −24 [−49, 0] | 12.5 | 12.8 |
+| PNN2 network | 50 patterns, width 64 | v3.1 network, same search | 100 | 1 | 1000 | 57.3 % | +51 [+38, +63] | 12.5 | 12.7 |
+| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 100 | 1 | 1000 | 56.5 % | +46 [+34, +58] | 12.8 | 12.7 |
+| PNN2 network | Generation loop, width 64, generation 1 | v3.1 network, same search | 100 | 1 | 200 | 55.8 % | +40 [+16, +64] | 12.5 | 12.8 |
+| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 100 | 1 | 1000 | 55.7 % | +39 [+26, +53] | 12.5 | 12.8 |
+| PNN2 network | 50 patterns, width 64, second layer 64 | v3.1 network, same search | 100 | 1 | 200 | 55.0 % | +35 [+5, +65] | 12.5 | 12.8 |
+| PNN2 network | Pairwise, width 64, second layer 64 | v3.1 network, same search | 100 | 1 | 200 | 54.5 % | +31 [+5, +58] | 12.5 | 12.8 |
+| PNN2 network | 50 patterns, width 48, soft target | v3.1 network, same search | 100 | 1 | 200 | 54.2 % | +30 [0, +60] | 12.3 | 12.8 |
+| PNN2 network | Pairwise, width 64, 80 000 steps | v3.1 network, same search | 100 | 1 | 200 | 54.0 % | +28 [+6, +50] | 12.6 | 12.7 |
+| PNN2 network | 50 patterns, width 48 | v3.1 network, same search | 100 | 1 | 1000 | 53.8 % | +26 [+15, +38] | 12.7 | 12.7 |
+| PNN2 network | Pairwise, width 128 | v3.1 network, same search | 100 | 1 | 200 | 53.8 % | +26 [0, +52] | 11.9 | 12.7 |
+| PNN2 network | 50 patterns, width 64, 12 heads | v3.1 network, same search | 100 | 1 | 1000 | 53.2 % | +23 [+11, +35] | 12.5 | 12.8 |
+| PNN2 network | 50 patterns, width 64, soft target | v3.1 network, same search | 100 | 1 | 200 | 52.8 % | +19 [−11, +50] | 12.1 | 12.8 |
+| PNN2 network | 46 patterns, width 48 | v3.1 network, same search | 100 | 1 | 200 | 52.0 % | +14 [−11, +39] | 12.6 | 12.7 |
+| PNN2 network | Pairwise, width 64, 85 % alpha-beta data | v3.1 network, same search | 100 | 1 | 200 | 52.0 % | +14 [−10, +38] | 12.5 | 12.8 |
+| PNN2 network | 50 patterns, width 96 | v3.1 network, same search | 100 | 1 | 200 | 51.7 % | +12 [−14, +39] | 12.2 | 12.8 |
+| PNN2 network | Pairwise, width 96 | v3.1 network, same search | 100 | 1 | 200 | 49.5 % | −4 [−34, +27] | 12.1 | 12.7 |
+| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 100 | 8 | 40 | 53.8 % | +26 [−31, +84] | 14.1 | 14.3 |
+| PNN2 network | 50 patterns, width 48 | v3.1 network, same search | 500 | 1 | 60 | 59.2 % | +64 [+16, +115] | 15.2 | 15.2 |
+| PNN2 network | 50 patterns, width 64 | v3.1 network, same search | 500 | 1 | 60 | 55.0 % | +35 [−18, +89] | 14.8 | 15.2 |
+| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 1 | 60 | 53.3 % | +23 [−12, +59] | 14.8 | 14.9 |
+| PNN2 network | 50 patterns, width 64, 12 heads | v3.1 network, same search | 500 | 1 | 60 | 52.5 % | +17 [−38, +73] | 14.8 | 15.0 |
+| PNN2 network | Pairwise, width 48 | v3.1 network, same search | 500 | 1 | 60 | 50.0 % | 0 [−40, +40] | 15.2 | 15.0 |
+| PNN2 network | Pairwise, width 64 | ZeroRev 6×48, MCTS | 500 | 8 | 12 | 70.8 % | +154 [+8, +392] | 16.1 |  |
+| PNN2 network | Pairwise, width 64 | v3.1 network, same search | 500 | 8 | 12 | 41.7 % | −58 [−136, +14] | 15.9 | 15.7 |
+| Engine and network | v4 engine with 50 patterns, width 64 (PNN2) | v3.1 engine, v3.1 network | 100 | 1 | 200 | 60.8 % | +76 [+45, +108] | 12.5 | 12.0 |
+| Engine and network | v4 engine with 50 patterns, width 64 (PNN2) | v3.1 engine, v3.1 network | 500 | 1 | 40 | 60.0 % | +70 [+12, +133] | 14.9 | 14.0 |
+| Network pair | Pairwise, width 48 | 50 patterns, width 64 | 100 | 1 | 200 | 53.2 % | +23 [−2, +47] | 12.8 | 12.4 |
+| Network pair | Pairwise, width 48 | Pairwise, width 64 | 100 | 1 | 200 | 51.7 % | +12 [−17, +42] | 12.9 | 12.6 |
+| Network pair | Pairwise, width 64 | 50 patterns, width 64 | 100 | 1 | 600 | 51.5 % | +10 [−6, +27] | 12.6 | 12.5 |
+| Network pair | 50 patterns, width 64 | 50 patterns, width 48 | 100 | 1 | 200 | 50.0 % | 0 [−29, +29] | 12.4 | 12.7 |
+| Network pair | Pairwise, width 96 | Pairwise, width 64 | 100 | 1 | 200 | 48.0 % | −14 [−40, +12] | 12.2 | 12.6 |
+| Network pair | 50 patterns, width 64, 12 heads | 50 patterns, width 64 | 100 | 1 | 200 | 47.2 % | −19 [−48, +9] | 12.5 | 12.5 |
+<!-- /auto:tests -->
+
+### Positions with exact results
+
+The set has 60 000 positions. The exact solver gave the winner of each
+position. The table shows how frequently the evaluation of a network agrees
+with the solver.
+
+<!-- auto:exact -->
+| Network | Inputs | Correct winner | Time for one evaluation |
+|---|---|---:|---:|
+| Pairwise, width 64 | PNN2 | 93.21 % | 406 ns |
+| 50 patterns, width 64, soft target | PNN2 | 93.18 % | 492 ns |
+| 50 patterns, width 48 | PNN2 | 93.14 % | 445 ns |
+| Pairwise, width 96 | PNN2 | 93.14 % | 541 ns |
+| Pairwise, width 128 | PNN2 | 93.14 % | 571 ns |
+| Pairwise, width 48 | PNN2 | 93.14 % | 342 ns |
+| 50 patterns, width 48, soft target | PNN2 | 93.11 % | 444 ns |
+| Pairwise, width 64, second layer 64 | PNN2 | 93.10 % | 442 ns |
+| 50 patterns, width 64 | PNN2 | 93.05 % | 557 ns |
+| Pairwise, width 64, 85 % alpha-beta data | PNN2 | 93.02 % | 393 ns |
+| Pairwise, width 64, 80 000 steps | PNN2 | 93.00 % | 379 ns |
+| 50 patterns, width 64, 12 heads | PNN2 | 92.99 % | 492 ns |
+| 50 patterns, width 96 | PNN2 | 92.96 % | 557 ns |
+| 46 patterns, width 48 | PNN2 | 92.94 % | 476 ns |
+| 50 patterns, width 64, second layer 64 | PNN2 | 92.87 % | 525 ns |
+| Fine-tune, 6M positions, search share 0.65, cross-entropy | PNN1 | 92.35 % | 312 ns |
+| Disc-difference target, 30 heads | PNN1 | 92.35 % | 447 ns |
+| Soft win/loss target, 30 heads | PNN1 | 92.33 % | 299 ns |
+| Disc-difference target, 8 heads | PNN1 | 92.32 % | 461 ns |
+| Fine-tune, 6M positions, search share 0.75, cross-entropy | PNN1 | 92.25 % | 305 ns |
+| Fine-tune, 10M positions, search share 0.15 | PNN1 | 92.18 % | 309 ns |
+| Fine-tune, 10M positions, search share 0.25, cross-entropy | PNN1 | 92.15 % | 308 ns |
+| Random start, 39M positions | PNN1 | 92.15 % | 371 ns |
+| Fine-tune, 6M positions, search share 0.65 | PNN1 | 92.05 % | 308 ns |
+| Fine-tune, 10M positions, game result only | PNN1 | 92.02 % | 318 ns |
+| v3.1 network | v3.1 | 91.98 % | 339 ns |
+| Fine-tune, 6M positions, search share 0.50 | PNN1 | 91.94 % | 305 ns |
+| Random start, 24M MCTS positions | PNN1 | 91.89 % | 285 ns |
+| Fine-tune, 6M positions, search share 0.25 | PNN1 | 91.86 % | 306 ns |
+| Width 32, 6M positions | PNN1 | 91.76 % | 304 ns |
+<!-- /auto:exact -->
 
 ### Browser games
 

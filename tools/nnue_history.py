@@ -7,8 +7,10 @@ Inputs:
   tools/nnue_matrix.sh;
 - docs/nnue/runs/<run>/log.jsonl: self-play training runs, copied from the
   training machine (``--pull``);
+- docs/nnue/experiments.jsonl: timed matches of one change against the engine
+  or the network before it (the tests for v4);
 - docs/nnue/extra.json: numbers measured by hand (browser games,
-  micro-benchmarks, evaluation error and cost);
+  micro-benchmarks, evaluation error and cost, positions with exact results);
 - rust/nnue/src/pattern.rs: the pattern squares of the v3 network.
 
 Outputs: the SVG files in docs/nnue/charts/ and the blocks between
@@ -34,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "NNUE_HISTORY.md"
 RESULTS = ROOT / "docs/nnue/results.jsonl"
+EXPERIMENTS = ROOT / "docs/nnue/experiments.jsonl"
 EXTRA = ROOT / "docs/nnue/extra.json"
 RUNS = ROOT / "docs/nnue/runs"
 CHARTS = ROOT / "docs/nnue/charts"
@@ -76,6 +79,25 @@ VERSION_NOTES = {
     "v3": "pattern network",
     "v3.1": "browser network",
 }
+# (group in experiments.jsonl, name in the table, heading in the chart, note)
+TEST_GROUPS = [
+    ("engine", "Engine", "Faster engine", "against the v3.1 engine, same network"),
+    ("search", "Search", "Search changes", "against the v4 engine, same network"),
+    (
+        "pnn1",
+        "PNN1 network",
+        "Networks with the v3 inputs (PNN1)",
+        "against the v3.1 network, same search",
+    ),
+    (
+        "pnn2",
+        "PNN2 network",
+        "Networks with new inputs (PNN2)",
+        "against the v3.1 network, same search",
+    ),
+    ("total", "Engine and network", "", ""),
+    ("pair", "Network pair", "", ""),
+]
 RUN_META = {
     "nnue-distill": ("nue", "Start: NueRev weights"),
     "nnue-scratch": ("alt", "Start: random weights"),
@@ -257,6 +279,70 @@ def version_rows(rows: list[dict]) -> tuple[list[str], dict[str, dict[str, dict]
     return versions, data
 
 
+def to_score(elo: float) -> float:
+    return 1 / (1 + 10 ** (-elo / 400))
+
+
+def to_elo(score: float) -> float:
+    score = min(max(score, 1e-3), 1 - 1e-3)
+    return -400 * math.log10(1 / score - 1)
+
+
+def pooled(rows: list[dict]) -> list[dict]:
+    """One record for each test. A match that was extended has more than one
+    record in the file: the games are added, and the interval comes from the
+    sum of the variances of the parts."""
+    tests: dict[tuple, list[dict]] = defaultdict(list)
+    for r in rows:
+        tests[(r["group"], r["id"], r["opponent"], r["ms"], r["threads"])].append(r)
+    out = []
+    for parts in tests.values():
+        if len(parts) == 1:
+            out.append(parts[0])
+            continue
+        n = sum(p["games"] for p in parts)
+
+        def mean(key, parts=parts, n=n):
+            return sum(p["games"] * p[key] for p in parts) / n
+
+        score = mean("score")
+        se = (
+            math.sqrt(
+                sum(
+                    (
+                        p["games"]
+                        * (to_score(p["elo_hi"]) - to_score(p["elo_lo"]))
+                        / 3.92
+                    )
+                    ** 2
+                    for p in parts
+                )
+            )
+            / n
+        )
+        out.append(
+            parts[0]
+            | {
+                "games": n,
+                "score": score,
+                "elo": to_elo(score),
+                "elo_lo": to_elo(score - 1.96 * se),
+                "elo_hi": to_elo(score + 1.96 * se),
+                "a_depth": mean("a_depth"),
+                "b_depth": mean("b_depth"),
+            }
+        )
+    return out
+
+
+def main_tests(tests: list[dict], group: str) -> list[dict]:
+    """The tests of a group at 100 ms on one thread, the strongest first."""
+    rows = [
+        t for t in tests if t["group"] == group and t["ms"] == 100 and t["threads"] == 1
+    ]
+    return sorted(rows, key=lambda t: -t["elo"])
+
+
 def run_points(rows: list[dict]) -> list[dict]:
     """One entry per generation: its training facts, its match against the
     reference network and the training time up to it (self-play + training;
@@ -303,6 +389,9 @@ def load_runs() -> list[tuple[str, list[dict]]]:
 def load_patterns() -> list[tuple[list[tuple[int, int]], str]]:
     """`(base squares, symmetry)` per pattern group, from the Rust source."""
     text = PATTERN_RS.read_text()
+    start = text.find("const SPECS_V1")
+    if start >= 0:
+        text = text[start : text.index("];", start)]
     specs = re.findall(r"base: &\[([^\]]*)\],\s*sym: Sym::(\w+)", text)
     out = []
     for squares, sym in specs:
@@ -816,6 +905,149 @@ def chart_selfplay_detail(runs) -> None:
     svg.save("selfplay_detail.svg")
 
 
+def chart_tests(name: str, title: str, tests: list[dict], groups: list[str]) -> None:
+    """Each test as its Elo interval against the version before it."""
+    sections = [
+        (heading, note, main_tests(tests, key))
+        for key, _, heading, note in TEST_GROUPS
+        if key in groups
+    ]
+    sections = [s for s in sections if s[2]]
+    rows = [t for _, _, ts in sections for t in ts]
+    if not rows:
+        return
+    row_h, head_h, top = 22, 40, 78
+    height = top + len(rows) * row_h + len(sections) * head_h + 44
+    svg = Svg(
+        height,
+        title,
+        "100 ms for each move, 1 thread. Point: Elo difference. Line: 95 % interval.",
+    )
+    x0, x1 = 400, 670
+    v_min = min(-20, math.floor(min(t["elo_lo"] for t in rows) / 20) * 20)
+    v_max = max(20, math.ceil(max(t["elo_hi"] for t in rows) / 20) * 20)
+    step = 20 if v_max - v_min <= 160 else 40
+
+    def x(v):
+        return x0 + (x1 - x0) * (v - v_min) / (v_max - v_min)
+
+    bottom = height - 44
+    for tick in range(v_min, v_max + 1, step):
+        svg.text(x(tick), bottom + 17, signed(tick), "m", "middle")
+    svg.text(x0, bottom + 33, "0 = equal strength", "m sm")
+
+    lx = W - 24
+    for sure, label in (
+        (False, "interval contains 0"),
+        (True, "interval does not contain 0"),
+    ):
+        lx -= 6.2 * len(label)
+        svg.text(lx, 32, label, "sm")
+        lx -= 12
+        if sure:
+            svg.dot(lx, 28, 4.5, "f-nue")
+        else:
+            svg.add(
+                f'<circle cx="{lx:.1f}" cy="28" r="3.5" class="f-bg s-neutral" stroke-width="2"/>'
+            )
+        lx -= 18
+
+    y = top
+    for heading, note, ts in sections:
+        svg.text(24, y + 22, heading, "b")
+        svg.text(24 + 7.2 * len(heading) + 10, y + 22, note, "m sm")
+        y += head_h
+        # The grid covers the rows only, so the headings stay clear of it.
+        for tick in range(v_min, v_max + 1, step):
+            cls, width = ("s-axis", 1.5) if tick == 0 else ("s-grid", 1.0)
+            svg.line(x(tick), y - 8, x(tick), y + len(ts) * row_h - 4, cls, width)
+        for t in ts:
+            cy = y + row_h / 2 - 4
+            # A limit that rounds to 0 does not count as clear of 0.
+            sure = round(t["elo_lo"]) > 0 or round(t["elo_hi"]) < 0
+            colour = "nue" if sure else "neutral"
+            svg.text(24, cy + 4, t["name"])
+            svg.line(x(t["elo_lo"]), cy, x(t["elo_hi"]), cy, f"s-{colour}", 2.0)
+            if sure:
+                svg.dot(x(t["elo"]), cy, 4.5, "f-nue")
+            else:
+                svg.add(
+                    f'<circle cx="{x(t["elo"]):.1f}" cy="{cy:.1f}" r="3.5" class="f-bg s-neutral" stroke-width="2"/>'
+                )
+            svg.text(x1 + 14, cy + 4, signed(t["elo"]), "b" if sure else "")
+            svg.text(
+                x1 + 48,
+                cy + 4,
+                f"[{signed(t['elo_lo'])}, {signed(t['elo_hi'])}]",
+                "m sm",
+            )
+            svg.text(W - 24, cy + 4, f"{t['games']:g} games", "m sm", "end")
+            y += row_h
+    svg.save(name)
+
+
+def chart_exact(tests: list[dict], exact: list[dict]) -> None:
+    """The result on positions with a known winner against the Elo gain."""
+    elo = {t["name"]: t for g in ("pnn1", "pnn2") for t in main_tests(tests, g)}
+    pts = [(e, elo[e["name"]]) for e in exact if e["name"] in elo]
+    base = next((e for e in exact if e["family"] == "v3.1"), None)
+    if not pts or not base:
+        return
+    svg = Svg(
+        400,
+        "Correct winner on exact positions, and Elo against the v3.1 network",
+        "60 000 positions with a known result. Matches: 100 ms for each move, 1 thread. Whiskers: 95 % interval.",
+    )
+    x0, x1, y0, y1 = 64, 820, 84, 330
+    xs = [e["wld"] for e, _ in pts] + [base["wld"]]
+    x_min, x_max = math.floor(min(xs) * 5) / 5, math.ceil(max(xs) * 5) / 5
+    y_min = min(-20, math.floor(min(t["elo_lo"] for _, t in pts) / 20) * 20)
+    y_max = max(20, math.ceil(max(t["elo_hi"] for _, t in pts) / 20) * 20)
+
+    def x(v):
+        return x0 + (x1 - x0) * (v - x_min) / (x_max - x_min)
+
+    def y(v):
+        return y0 + (y1 - y0) * (y_max - v) / (y_max - y_min)
+
+    for tick in range(y_min, y_max + 1, 20):
+        cls, width = ("s-axis", 1.5) if tick == 0 else ("s-grid", 1.0)
+        svg.line(x0, y(tick), x1, y(tick), cls, width)
+        svg.text(x0 - 8, y(tick) + 4, signed(tick), "m", "end")
+    tick = math.ceil(x_min * 5) / 5
+    while tick <= x_max + 1e-9:
+        svg.text(x(tick), y1 + 18, f"{tick:.1f} %", "m", "middle")
+        tick += 0.2
+    svg.text(x1, y1 + 36, "positions with the correct winner", "m sm", "end")
+    svg.text(x0 + 6, y0 + 4, "Elo", "m sm")
+
+    lx = W - 24
+    for colour, label in (("nue", "new inputs (PNN2)"), ("alt", "v3 inputs (PNN1)")):
+        lx -= 6.2 * len(label)
+        svg.text(lx, 32, label, "sm")
+        lx -= 16
+        svg.rect(lx, 23, 10, 10, f"f-{colour}", 2)
+        lx -= 18
+
+    for e, t in pts:
+        colour = "nue" if e["family"] == "PNN2" else "alt"
+        svg.line(
+            x(e["wld"]),
+            y(t["elo_hi"]),
+            x(e["wld"]),
+            y(t["elo_lo"]),
+            f"s-{colour}",
+            1.5,
+            ' opacity="0.45"',
+        )
+    for e, t in pts:
+        colour = "nue" if e["family"] == "PNN2" else "alt"
+        svg.dot(x(e["wld"]), y(t["elo"]), 4.5, f"f-{colour}")
+    svg.dot(x(base["wld"]), y(0), 4.5, "f-neutral")
+    svg.text(x(base["wld"]), y(0) + 18, "v3.1 network", "sm", "middle")
+    svg.save("exact.svg")
+
+
 # --- tables --------------------------------------------------------------------
 
 
@@ -891,6 +1123,33 @@ def table_evals(evals: list[dict]) -> str:
     return "\n".join(out)
 
 
+def table_tests(tests: list[dict]) -> str:
+    out = [
+        "| Test | Change | Opponent | ms | Threads | Games | Points | Elo [95 %] | Depth | Opponent depth |",
+        "|---|---|---|---:|---:|---:|---:|---|---:|---:|",
+    ]
+    for key, label, _, _ in TEST_GROUPS:
+        rows = [t for t in tests if t["group"] == key]
+        for t in sorted(rows, key=lambda t: (t["ms"], t["threads"], -t["elo"])):
+            b_depth = f"{t['b_depth']:.1f}" if t["b_depth"] else ""
+            out.append(
+                f"| {label} | {t['name']} | {t['opponent']} | {t['ms']:g} | {t['threads']} "
+                f"| {t['games']:g} | {100 * t['score']:.1f} % | {interval(t)} "
+                f"| {t['a_depth']:.1f} | {b_depth} |"
+            )
+    return "\n".join(out)
+
+
+def table_exact(exact: list[dict]) -> str:
+    out = [
+        "| Network | Inputs | Correct winner | Time for one evaluation |",
+        "|---|---|---:|---:|",
+    ]
+    for e in sorted(exact, key=lambda e: -e["wld"]):
+        out.append(f"| {e['name']} | {e['family']} | {e['wld']:.2f} % | {e['ns']} ns |")
+    return "\n".join(out)
+
+
 def table_patterns(patterns) -> str:
     out = ["| Group | Squares | Instances |", "|---|---:|---:|"]
     for i, (base, sym) in enumerate(patterns):
@@ -951,6 +1210,8 @@ def main() -> None:
     versions, data = version_rows(rows)
     runs = load_runs()
     patterns = load_patterns()
+    tests = pooled(load_jsonl(EXPERIMENTS))
+    exact = extra.get("exact", [])
 
     chart_strength(versions, data)
     chart_scoreboard(versions, data)
@@ -961,6 +1222,11 @@ def main() -> None:
     if runs:
         chart_selfplay(runs)
         chart_selfplay_detail(runs)
+    chart_tests(
+        "search_tests.svg", "Search changes for v4", tests, ["engine", "search"]
+    )
+    chart_tests("network_tests.svg", "Networks for v4", tests, ["pnn1", "pnn2"])
+    chart_exact(tests, exact)
 
     blocks = {
         "matches": table_matches(rows),
@@ -969,6 +1235,8 @@ def main() -> None:
         "evals": table_evals(extra["evals"]),
         "patterns": table_patterns(patterns),
         "runs": table_runs(runs),
+        "tests": table_tests(tests),
+        "exact": table_exact(exact),
     }
     text = DOC.read_text()
     for key, body in blocks.items():
