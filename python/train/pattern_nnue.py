@@ -1156,24 +1156,36 @@ def _pool_matches(m1: dict, m2: dict) -> dict:
     )
 
 
+# A generation with this score against the best network becomes the best.
+PROMOTE_SCORE = 0.495
+
+
 def _finished_generations(run: Path) -> int:
     """The last generation of the loop that is complete (`gen<N>.done`)."""
     done = {int(p.stem[3:]) for p in run.glob("gen[0-9][0-9][0-9].done")}
     marked = run / "done-markers"
     if not marked.exists():
         # A run from before the markers. The old loop started a generation
-        # only after the one before it, so all but the last are complete; the
-        # last is complete if its match against the anchor is in the log.
+        # only after the one before it, so all but the last are complete. The
+        # last is complete if the log has its match against the anchor and
+        # its promotion, or a score against the best that needs no promotion.
         exported = {int(p.stem[3:]) for p in run.glob("gen[0-9][0-9][0-9].bin")}
         last = max(exported, default=0)
-        matched = set()
+        rows: dict[str, dict] = {}
         log = run / "log.jsonl"
         for line in log.read_text().splitlines() if log.exists() else []:
-            row = json.loads(line)
-            if row.get("kind") == "vs_anchor":
-                matched.add(int(row["gen"]))
+            try:
+                row = json.loads(line)
+            except ValueError:  # the write of the last record did not finish
+                continue
+            if row.get("gen") == last:
+                rows[row.get("kind", "")] = row
+        last_done = "vs_anchor" in rows and (
+            "promote" in rows
+            or rows.get("vs_best", {}).get("score", 1.0) < PROMOTE_SCORE
+        )
         for g in exported:
-            if 0 < g < last or (g == last and g in matched):
+            if 0 < g < last or (g == last and last_done):
                 (run / f"gen{g:03d}.done").write_text("ok\n")
                 done.add(g)
         marked.write_text("ok\n")
@@ -1366,7 +1378,7 @@ def run_loop(args):
             record(dict(gen=gen + 1, kind="vs_anchor_1000", **pooled))
 
         # Promote if not weaker than current best (avoids regressing data gen).
-        if m_prev["score"] >= 0.495:
+        if m_prev["score"] >= PROMOTE_SCORE:
             shutil.copy2(nxt_bin, best_bin)
             if nxt_pt.exists():
                 shutil.copy2(nxt_pt, best_pt)
