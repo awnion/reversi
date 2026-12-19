@@ -366,15 +366,48 @@ test('analysis found so far comes back when the switch is turned on again', asyn
   const analysis = page.locator('#analysis-switch');
   await analysis.click();
   await expect(page.locator('.rv-note')).toHaveCount(4);
-  const before = await page.locator('.rv-note').allTextContents();
 
-  await analysis.click();
-  await expect(page.locator('.rv-note')).toHaveCount(0);
+  // The analysis never stops: a new result lands every half second, and the
+  // board draws it one frame later. So the test runs inside the page, in step
+  // with its frames, where no result can slip in between a look and a click.
+  const seen = await page.evaluate(async () => {
+    const frame = () =>
+      new Promise<void>((done) => requestAnimationFrame(() => done()));
+    const notes = () =>
+      [...document.querySelectorAll('.rv-note')].map(
+        (note) => note.textContent,
+      );
+    const toggle = document.getElementById('analysis-switch');
+    const readout = document.getElementById('analysis-results');
+    if (!toggle || !readout) throw new Error('no analysis controls');
 
-  // Back on: the notes are there at once, without a new search.
-  await analysis.click();
-  await expect(page.locator('.rv-note')).toHaveCount(4, { timeout: 150 });
-  expect(await page.locator('.rv-note').allTextContents()).toEqual(before);
+    // The readout changes the moment a result lands. Wait for two frames in
+    // a row with no change between them: then the board shows the last result.
+    let changes = 0;
+    const results = new MutationObserver(() => {
+      changes += 1;
+    });
+    results.observe(readout, { childList: true, subtree: true });
+    let changesBefore: number;
+    do {
+      await frame();
+      changesBefore = changes;
+      await frame();
+    } while (changes !== changesBefore);
+    results.disconnect();
+
+    const before = notes();
+    toggle.click();
+    await frame();
+    const off = notes();
+    // Back on: the notes are there by the next frame, without a new search.
+    toggle.click();
+    await frame();
+    return { before, off, after: notes() };
+  });
+  expect(seen.before).toHaveLength(4);
+  expect(seen.off).toEqual([]);
+  expect(seen.after).toEqual(seen.before);
   await expect(page.locator('#analysis-results')).toContainText('simulations');
 });
 
