@@ -1,7 +1,7 @@
 # Reversi
 
 [Reversi (Othello)](https://en.wikipedia.org/wiki/Reversi) in the browser, against
-bots. Three of them use networks that taught themselves the game.
+six bots, including four neural networks.
 
 ![ZeroRev (black) against Minimax, with analysis on](docs/screenshot.png)
 
@@ -14,8 +14,19 @@ threads where the page allows it:
 |---|---|
 | Greedy | flipping the most discs |
 | Minimax | [alpha-beta search](https://en.wikipedia.org/wiki/Alpha%E2%80%93beta_pruning) over a hand-written score: mobility, corners, discs |
-| ZeroRev | tree search guided by a neural network trained by self-play |
-| Gladiator0 | ZeroRev's engine with frozen weights from step 1 239 000 |
+| ZeroRev 4×32 | MCTS with the smaller self-play network |
+| ZeroRev 6×48 | MCTS with the deeper self-play network |
+| NueRev | MCTS with a pair of sparse disc accumulators and a dense hidden layer |
+| Int8Rev | MCTS with quantized 4×32 convolutions and dense layers |
+
+Gladiator0 remains available to scripts as `gladiator0`. The two students
+learned from ZeroRev 6×48 at step 3 044 220. NueRev rebuilds its accumulators
+at each leaf. Int8Rev packs the exported weights as signed bytes on load,
+uses unsigned activations and sums products in 32-bit integers.
+
+For a native round robin with the embedded weights, run
+`cargo run --release -p reversi_zerorev --example student_match -- 32 64 10`
+(32 paired openings per matchup, 64 simulations per move, 10 threads).
 
 ## How ZeroRev learns
 
@@ -184,6 +195,156 @@ than the intended 5 times (row 7: 2.3), wasting part of the new games.
 | 14 | Two game pools per search thread, 8 threads: one pool searches while the other waits for the GPU. Alone +53 %; next to the learner the GPU is the limit | 800/150 | 106 | ×17.6 | 2 870 | — | 29 |
 | 15 | Network launched as a CUDA graph: ~30 kernels in one call, 1.07 ms instead of 1.55 per 768 positions; search threads raised to 12 to keep up | 800/150 | 127 | ×21.0 | 3 420 | 334 k | 34 |
 | 16 | Learner made cheaper: batch 1 024 at one step per 200 positions (same reuse), fused AdamW, batches and replay saves on background threads; half the GPU time per position | 800/150 | 134 | ×22.3 | 3 570 | 402 k | 18 |
+
+### 4×32 vs. 6×48
+
+| | ZeroRev 4×32 | ZeroRev 6×48 |
+|---|---|---|
+| Network | 4 blocks × 32 channels | 6 blocks × 48 channels: ~3.4× the work per evaluation |
+| Start | from scratch | trained first on saved 4×32 self-play positions, without self-play |
+| Self-play training | 3 360 000 steps over several runs on the laptop | 2 884 000 steps in ~15 h on three RTX 4070 Ti Super, ~6 000 positions/s |
+| Champion in the browser | step 3 360 000 | step 5 293 134 |
+
+Training continued from step 2 761 031 on four RTX 5090s.
+The champion at step 5 293 134 played the previous champion (step 3 044 220)
+from all 236 four-ply openings, once per color. It scored 266.5/472 at 200
+simulations per move (+45 Elo) and 268.5/472 at 2 000 (+48 Elo).
+
+The step 3 044 220 champion also played the step 2 761 031 champion.
+Against that earlier champion, it scored 51.53% over 3 000 games at 200
+simulations per move, playing both colors from each random eight-ply opening.
+
+The step 2 761 031 champion against 4×32 at equal simulations per move. Elo is for 6×48:
+
+| Openings | Games | 200 sims | 2 000 sims |
+|---|---:|---:|---:|
+| Each of the 236 positions after 4 moves, both colours | 472 | +184 | +135 |
+| Random positions after 8 moves | 600 | +93 | +55 |
+| Standard start, first 8 moves sampled from the search | 800 | −16 | +122 |
+
+- Standard start: self-play began after 4–8 random moves, so the first
+  moves of a game were never trained on. From the standard start at 2 000
+  simulations 6×48 scored −137 Elo. With 15 % of the self-play games started
+  there, it reached +122 within 1.3 M steps. At 200 simulations the result
+  still swings between champions (+77, −14, +226, −16).
+- Equal time: 6×48 searches about three times fewer positions. An earlier
+  6×48 lost 0–4 in the browser at 500 ms per move; the step 5 293 134
+  champion drew 1–1 with 4×32 at 500 ms and lost 5–7 at 100 ms (see
+  [Time per move](#time-per-move)).
+- Against Ramo0 (4×32, step 3 871 562; all 236 openings, 2 000 simulations),
+  the 6×48 pretrained start scored −236 Elo. After 957 k self-play steps it
+  scored +154.
+
+### 6×48 on four RTX 5090s
+
+A champion every 30 minutes, each matched against the step 2 761 031
+champion from all 236 four-ply openings, both colours (472 games). Bars:
+200 simulations per move, line: 2 000.
+
+```mermaid
+xychart-beta
+    title "Elo against step 2 761 031, by champion step (M)"
+    x-axis ["2.90", "3.04", "3.18", "3.32", "3.46", "3.60", "3.74", "3.89", "4.02", "4.17", "4.30", "4.44", "4.59", "4.73", "4.87", "5.01", "5.15", "5.29", "5.43", "5.57", "5.71", "5.86"]
+    y-axis "Elo" -30 --> 90
+    bar [-16, 0, -10, -27, 15, 12, 26, 21, 41, 31, 23, 19, 22, 8, 44, 27, 21, 22, 43, 39, 40, 64]
+    line [22, 22, 38, 17, 18, 60, 41, 58, 47, 52, 56, 61, 51, 51, 38, 62, 59, 62, 74, 80, 76, 69]
+```
+
+Each point is ±25–30 Elo (95 %). The trainer promotes every new weight
+average, so the curve is a record, not a selection. Training was stopped
+at step 5 925 400 (11 h, 550 M positions, ~16 000 positions/s, 5.9 M
+network evals/s). The four champions after step 5 293 134, the one in the
+browser, played it directly:
+
+| Candidate | 200 sims, 2 048 games | 2 000 sims, 472 games |
+|---:|---:|---:|
+| 5 434 555 | 49.98 % | 54.13 % |
+| 5 573 283 | 50.90 % | 49.79 % |
+| 5 712 830 | 51.03 % | 51.27 % |
+| 5 855 039 | 50.07 % | 50.95 % |
+
+Step 5 434 555 then scored 50.27 % over 2 560 more games at 2 000
+simulations (±1.1 %): no candidate is clearly stronger, so the browser keeps
+step 5 293 134.
+
+### Students: NueRev and Int8Rev
+
+Two small networks distilled from ZeroRev 6×48 (step 3 044 220) on 8 M of
+its self-play positions: policy target = the mean of the search's visits and
+the teacher's policy, value target = the mean of the result and the
+teacher's value, illegal moves masked out of the softmax. Batch 1 024 on one
+RTX 5090, a random board symmetry per batch, validation on 16 384 positions
+whose symmetry class is held out.
+
+| | NueRev | Int8Rev |
+|---|---|---|
+| Network | two disc accumulators (128 → 256, shared weights, one per side), clipped squared ReLU, 512 → 64, policy and value heads | 4×32 residual tower trained for 8-bit weights and activations |
+| Parameters | 70 081 | 88 395 |
+| Steps | 50 000 (107 s), then 100 000 more at a lower rate | 46 500 (412 s) |
+| Validation KL + MSE | 1.080 → 1.064 | **0.938** |
+| Top-1 move agreement | 56.2 % → 57.0 % | **62.0 %** |
+
+NueRev's validation score by step: the extra 100 000 steps on the same
+positions gained 1.4 %.
+
+```mermaid
+xychart-beta
+    title "NueRev validation KL + MSE by step (k)"
+    x-axis ["1", "2.5", "5", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "110", "120", "130", "140", "150"]
+    y-axis "KL + MSE" 1.0 --> 1.35
+    line [1.298, 1.242, 1.192, 1.158, 1.124, 1.102, 1.090, 1.080, 1.076, 1.082, 1.080, 1.081, 1.067, 1.068, 1.069, 1.068, 1.069, 1.066]
+```
+
+Step 0 (untrained): 2.08. The browser has the step 50 000 weights.
+
+Native round robin at 64 simulations per move, 32 random eight-ply openings
+per pair, both colours (64 games per pair). Points of the row bot:
+
+| | NueRev | Int8Rev | 4×32 | 6×48 |
+|---|---:|---:|---:|---:|
+| NueRev | | 18 | 6 | 3.5 |
+| Int8Rev | 46 | | 16 | 9 |
+| ZeroRev 4×32 | 58 | 48 | | 18.5 |
+| ZeroRev 6×48 | 60.5 | 55 | 45.5 | |
+
+In the browser NueRev searches about 90 times as many positions per second
+as 6×48 (~136 000 simulations in 500 ms against ~1 500).
+
+The students ran under the same MCTS as ZeroRev, whose network outputs a
+softmax over all 64 squares. Theirs, trained with the illegal moves masked,
+put 96–97 % of it on illegal squares (14 612 positions checked), so the
+search saw priors summing to a few percent: in effect an exploration
+constant 25–33 times too small. The engine now renormalises their policy
+over the legal moves; every student result here predates that fix.
+
+### Time per move
+
+In the browser (Chromium, Apple M2 Max, 8 threads per bot), one game at a
+time. 100 ms: 6 random eight-ply openings, every pair from each, both
+colours (72 games). 500 ms: one opening per pair, both colours (12 games),
+compared with the same 12 games at 100 ms. A bot may stop early once its
+move is settled; at 100 ms the average search took 55–73 ms. Moves of every
+game: [100 ms](docs/results/browser-100ms.csv),
+[500 ms](docs/results/browser-500ms.csv).
+
+| Bot | 100 ms, 72 games | 100 ms, the 12 | 500 ms, 12 games |
+|---|---:|---:|---:|
+| ZeroRev 4×32 | **24/36** (66.7 %) | 4/6 | 3/6 |
+| ZeroRev 6×48 | 21.5/36 (59.7 %) | 3.5/6 | **5/6** |
+| NueRev | 13/36 (36.1 %) | 3/6 | 3/6 |
+| Int8Rev | 13.5/36 (37.5 %) | 1.5/6 | 1/6 |
+
+```mermaid
+xychart-beta
+    title "Score on the same 12 games, %: 100 ms then 500 ms per move"
+    x-axis ["4×32 100", "4×32 500", "6×48 100", "6×48 500", "NueRev 100", "NueRev 500", "Int8Rev 100", "Int8Rev 500"]
+    y-axis "%" 0 --> 100
+    bar [67, 50, 58, 83, 50, 50, 25, 17]
+```
+
+Head to head at 100 ms: 4×32 beat 6×48 7–5; Int8Rev edged NueRev 6.5–5.5. At 500 ms 6×48 won 2–0 against both students and
+drew 1–1 with 4×32; NueRev beat Int8Rev 2–0. Twelve games are a hint, not a
+measurement: the larger network seems to gain from more time per move.
 
 ## Running it
 
