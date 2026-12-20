@@ -38,6 +38,7 @@ DOC = ROOT / "NNUE_HISTORY.md"
 RESULTS = ROOT / "docs/nnue/results.jsonl"
 EXPERIMENTS = ROOT / "docs/nnue/experiments.jsonl"
 EXTRA = ROOT / "docs/nnue/extra.json"
+SKILL = ROOT / "docs/nnue/skill.json"
 RUNS = ROOT / "docs/nnue/runs"
 CHARTS = ROOT / "docs/nnue/charts"
 PATTERN_RS = ROOT / "rust/nnue/src/pattern.rs"
@@ -1099,6 +1100,71 @@ def chart_exact(tests: list[dict], exact: list[dict]) -> None:
 # --- tables --------------------------------------------------------------------
 
 
+def chart_skill_time(skill: dict) -> None:
+    """The candidate with more or less time, and the tests at 2 000 ms."""
+    forest(
+        "skill_time.svg",
+        "More time, and the tests at 2 000 ms",
+        "1 thread, 100 games each. Point: Elo difference. Line: 95 % interval.",
+        [
+            (
+                "Time for each move",
+                "the candidate against itself at 2 000 ms",
+                skill["ladder"],
+            ),
+            ("Changes at 2 000 ms", "against the candidate", skill["tests"]),
+        ],
+    )
+
+
+def chart_move_loss(skill: dict) -> None:
+    """Discs that a move loses, on positions that the solver solved."""
+    rows = skill["exact_loss"]
+    groups = sorted({r["empties"] for r in rows}, reverse=True)
+    row_h, head_h, top = 22, 40, 96
+    height = top + len(rows) * row_h + len(groups) * head_h + 20
+    svg = Svg(
+        height,
+        "Discs lost for each move near the end of the game",
+        "100 positions for each number of empty squares. The solver gave the exact value of each move.",
+    )
+    x0, x1 = 150, 430
+    v_max = 0.8
+    cols = (x1 + 150, x1 + 280, W - 24)
+
+    def x(v):
+        return x0 + (x1 - x0) * min(v, v_max) / v_max
+
+    svg.text(x0, top - 10, "mean loss, discs", "m sm")
+    svg.text(cols[0], top - 10, "best move", "m sm", "end")
+    svg.text(cols[1], top - 10, "exact search in time", "m sm", "end")
+    svg.text(cols[2], top - 10, "result changed", "m sm", "end")
+    y = top
+    for empties in groups:
+        part = sorted(
+            (r for r in rows if r["empties"] == empties), key=lambda r: r["ms"]
+        )
+        svg.text(24, y + 22, f"{empties} empty squares", "b")
+        y += head_h
+        svg.line(x0, y - 8, x0, y + len(part) * row_h - 4, "s-axis", 1.5)
+        for r in part:
+            cy = y + row_h / 2 - 4
+            svg.text(24, cy + 4, f"{r['ms']:,} ms".replace(",", " "))
+            if r["loss"] > 0:
+                svg.hbar(x0, cy - 6, x(r["loss"]) - x0, 12, "f-nue")
+            svg.text(
+                x(r["loss"]) + 8, cy + 4, f"{r['loss']:.2f}", "b" if r["loss"] else "m"
+            )
+            n = r["positions"]
+            svg.text(cols[0], cy + 4, f"{100 * r['best'] / n:.0f} %", "", "end")
+            svg.text(cols[1], cy + 4, f"{100 * r['solved'] / n:.0f} %", "m", "end")
+            svg.text(
+                cols[2], cy + 4, f"{100 * r['result_changed'] / n:.0f} %", "m", "end"
+            )
+            y += row_h
+    svg.save("move_loss.svg")
+
+
 def interval(r: dict | None) -> str:
     # A match of a few games with one result has no interval.
     if not r or r["elo_lo"] == r["elo_hi"]:
@@ -1199,6 +1265,36 @@ def table_exact(exact: list[dict]) -> str:
     return "\n".join(out)
 
 
+def table_skill(skill: dict) -> str:
+    out = [
+        "| Test | Opponent | ms | Games | Points | Elo [95 %] | Depth | Opponent depth |",
+        "|---|---|---:|---:|---:|---|---:|---:|",
+    ]
+    for r in skill["ladder"]:
+        out.append(
+            f"| Candidate at {r['name']} | Candidate at 2 000 ms | {r['ms']:g} | {r['games']:g} "
+            f"| {100 * r['score']:.1f} % | {interval(r)} | {r['depth']:.1f} | {r['ref_depth']:.1f} |"
+        )
+    for r in skill["tests"]:
+        out.append(
+            f"| {r['name']} | {r['opponent']} | {r['ms']:g} | {r['games']:g} "
+            f"| {100 * r['score']:.1f} % | {interval(r)} | {r['depth']:.1f} | {r['ref_depth']:.1f} |"
+        )
+    out += [
+        "",
+        "| Empty squares | ms | Positions | Exact search in time | Mean loss, discs | Best move | Result changed |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in sorted(skill["exact_loss"], key=lambda r: (-r["empties"], r["ms"])):
+        n = r["positions"]
+        out.append(
+            f"| {r['empties']} | {r['ms']:g} | {n} | {100 * r['solved'] / n:.0f} % "
+            f"| {r['loss']:.2f} ± {r['loss_se']:.2f} | {100 * r['best'] / n:.0f} % "
+            f"| {100 * r['result_changed'] / n:.0f} % |"
+        )
+    return "\n".join(out)
+
+
 def table_patterns(patterns) -> str:
     out = ["| Group | Squares | Instances |", "|---|---:|---:|"]
     for i, (base, sym) in enumerate(patterns):
@@ -1261,6 +1357,7 @@ def main() -> None:
     patterns = load_patterns()
     tests = pooled(load_jsonl(EXPERIMENTS))
     exact = extra.get("exact", [])
+    skill = json.loads(SKILL.read_text())
 
     chart_strength(versions, data)
     chart_scoreboard(versions, data)
@@ -1277,6 +1374,8 @@ def main() -> None:
     chart_tests("network_tests.svg", "Networks for v4", tests, ["pnn1", "pnn2"])
     chart_exact(tests, exact)
     chart_candidate(tests)
+    chart_skill_time(skill)
+    chart_move_loss(skill)
 
     blocks = {
         "matches": table_matches(rows),
@@ -1287,6 +1386,7 @@ def main() -> None:
         "runs": table_runs(runs),
         "tests": table_tests(tests),
         "exact": table_exact(exact),
+        "skill": table_skill(skill),
     }
     text = DOC.read_text()
     for key, body in blocks.items():

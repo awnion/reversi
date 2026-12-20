@@ -1,0 +1,27 @@
+{
+ "ladder": [
+  {"name": "500 ms", "ms": 500, "games": 100, "score": 0.44, "elo": -41.9, "elo_lo": -80.2, "elo_hi": -4.6, "depth": 15.08, "ref_depth": 16.85, "date": "2026-12-20T01:32:07Z"},
+  {"name": "1 000 ms", "ms": 1000, "games": 100, "score": 0.485, "elo": -10.4, "elo_lo": -38.8, "elo_hi": 17.8, "depth": 16.14, "ref_depth": 17.01, "date": "2026-12-20T01:32:07Z"},
+  {"name": "4 000 ms", "ms": 4000, "games": 100, "score": 0.515, "elo": 10.4, "elo_lo": -17.8, "elo_hi": 38.8, "depth": 17.8, "ref_depth": 17.0, "date": "2026-12-20T01:32:07Z"},
+  {"name": "8 000 ms", "ms": 8000, "games": 100, "score": 0.505, "elo": 3.5, "elo_lo": -19.3, "elo_hi": 26.3, "depth": 18.51, "ref_depth": 16.94, "date": "2026-12-20T01:32:07Z"}
+ ],
+ "tests": [
+  {"name": "Faster exact search, earlier start of it", "opponent": "v4 engine, same network", "ms": 2000, "games": 100, "score": 0.515, "elo": 10.4, "elo_lo": -12.2, "elo_hi": 33.2, "depth": 16.56, "ref_depth": 16.99, "date": "2026-12-20T01:32:07Z"},
+  {"name": "Larger part of the time for each move", "opponent": "v4 engine, same network", "ms": 2000, "games": 100, "score": 0.52, "elo": 13.9, "elo_lo": -18.1, "elo_hi": 46.2, "depth": 17.16, "ref_depth": 16.97, "date": "2026-12-20T01:32:07Z"},
+  {"name": "Generation loop, generation 3", "opponent": "candidate network, same search", "ms": 2000, "games": 100, "score": 0.47, "elo": -20.9, "elo_lo": -46.2, "elo_hi": 4.2, "depth": 17.1, "ref_depth": 16.98, "date": "2026-12-20T01:32:07Z"}
+ ],
+ "exact_loss": [
+  {"ms": 500, "empties": 20, "positions": 100, "solved": 90, "loss": 0.3, "loss_se": 0.151, "best": 94, "result_changed": 0},
+  {"ms": 500, "empties": 22, "positions": 100, "solved": 18, "loss": 0.58, "loss_se": 0.191, "best": 85, "result_changed": 0},
+  {"ms": 500, "empties": 24, "positions": 100, "solved": 0, "loss": 0.69, "loss_se": 0.205, "best": 81, "result_changed": 0},
+  {"ms": 1000, "empties": 20, "positions": 100, "solved": 99, "loss": 0.0, "loss_se": 0.0, "best": 100, "result_changed": 0},
+  {"ms": 1000, "empties": 22, "positions": 100, "solved": 64, "loss": 0.32, "loss_se": 0.097, "best": 89, "result_changed": 0},
+  {"ms": 1000, "empties": 24, "positions": 100, "solved": 0, "loss": 0.77, "loss_se": 0.274, "best": 83, "result_changed": 0},
+  {"ms": 2000, "empties": 20, "positions": 100, "solved": 100, "loss": 0.0, "loss_se": 0.0, "best": 100, "result_changed": 0},
+  {"ms": 2000, "empties": 22, "positions": 100, "solved": 87, "loss": 0.1, "loss_se": 0.059, "best": 97, "result_changed": 0},
+  {"ms": 2000, "empties": 24, "positions": 100, "solved": 7, "loss": 0.75, "loss_se": 0.272, "best": 83, "result_changed": 0},
+  {"ms": 5000, "empties": 20, "positions": 100, "solved": 100, "loss": 0.0, "loss_se": 0.0, "best": 100, "result_changed": 0},
+  {"ms": 5000, "empties": 22, "positions": 100, "solved": 99, "loss": 0.02, "loss_se": 0.02, "best": 99, "result_changed": 0},
+  {"ms": 5000, "empties": 24, "positions": 100, "solved": 52, "loss": 0.63, "loss_se": 0.265, "best": 86, "result_changed": 0}
+ ]
+}

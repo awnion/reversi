@@ -146,14 +146,51 @@ and the best PNN2 network finds 93.21 %. The small gain of the PNN1 networks
 on this set did not give more points in matches.
 Data: [Positions with exact results](#positions-with-exact-results).
 
+### Quality of play
+
+Elo against an older version does not show how good the moves are. These
+tests use only the engine and the solver of this project.
+Data: [Quality of play tests](#quality-of-play-tests).
+
+![Elo of the candidate with other times, and of three changes at 2 000 ms](docs/nnue/charts/skill_time.svg)
+
+- The candidate played against itself with different times, on 1 thread.
+  With 2 000 ms it is 42 Elo stronger than with 500 ms. With 4 000 ms or
+  8 000 ms it is not clearly stronger than with 2 000 ms.
+- In these matches the transposition table has 16 MB. A search of 8 000 ms
+  visits 20 million positions, and the table cannot hold them. A test with
+  64 MB, the size in the browser, is in progress.
+- New tests have 100 games at 2 000 ms. Such a test shows only a gain of
+  approximately 30 Elo or more. A smaller gain is not a reason for a change.
+- Three changes had no clear gain at 2 000 ms: a faster exact search with an
+  earlier start, a larger part of the time for each move, and generation 3
+  of the generation loop.
+- Six sets of new Multi-ProbCut parameters played 200 games each at 500 ms.
+  The results are between −17 and +17 Elo. No set had a clear gain.
+
+![Discs lost for each move near the end of the game](docs/nnue/charts/move_loss.svg)
+
+- The solver gave the exact value of each move in 300 positions from games,
+  with 20, 22 and 24 empty squares. Then the engine selected a move in a
+  fixed time.
+- When the engine completes its exact search in the time, its move loses no
+  discs. This was true for all such positions.
+- With 24 empty squares the engine cannot complete the exact search in
+  2 000 ms. The mean loss is 0.7 to 0.8 discs for each move, and 81 % to
+  86 % of the moves are the best move.
+- No move changed the result of the game in these 300 positions.
+- The solver is too slow to give exact values for positions with 26 empty
+  squares or more. Thus this test does not show the quality of the moves in
+  the opening and in the middle of the game.
+
 ### Open points
 
-- The gain of the PNN2 network decreases when the search is deeper. The
-  Multi-ProbCut parameters are from an older network. A first calibration
-  with the PNN2 network shows a larger search error in the late game than
-  these parameters assume. A test of new parameters is in progress.
-- A generation loop trains new networks from the games of the candidate. It
-  is in progress.
+- The gain of the PNN2 network decreases when the search is deeper. New
+  Multi-ProbCut parameters did not change this.
+- The generation loop gives each position a value from a search of depth 8.
+  The engine in the browser searches to depth 15 or more, thus it searches
+  deeper than its teacher. Generation 3 of the loop is not stronger than the
+  candidate. A test with values from a deeper search is in progress.
 - A network with a second layer of 64 has the same result on positions with
   exact results. Its test at 500 ms is not done.
 
@@ -373,6 +410,38 @@ Data: [Positions with exact results](#positions-with-exact-results).
 | Laptop | Pairwise, width 48 | v3.1 network, same search | 500 | 8 | 2 | 50.0 % |  | 16.8 | 17.8 |
 <!-- /auto:tests -->
 
+### Quality of play tests
+
+The first table shows the matches at 2 000 ms on 1 thread. The second table
+shows the moves of the engine on positions with exact values.
+
+<!-- auto:skill -->
+| Test | Opponent | ms | Games | Points | Elo [95 %] | Depth | Opponent depth |
+|---|---|---:|---:|---:|---|---:|---:|
+| Candidate at 500 ms | Candidate at 2 000 ms | 500 | 100 | 44.0 % | −42 [−80, −5] | 15.1 | 16.9 |
+| Candidate at 1 000 ms | Candidate at 2 000 ms | 1000 | 100 | 48.5 % | −10 [−39, +18] | 16.1 | 17.0 |
+| Candidate at 4 000 ms | Candidate at 2 000 ms | 4000 | 100 | 51.5 % | +10 [−18, +39] | 17.8 | 17.0 |
+| Candidate at 8 000 ms | Candidate at 2 000 ms | 8000 | 100 | 50.5 % | +4 [−19, +26] | 18.5 | 16.9 |
+| Faster exact search, earlier start of it | v4 engine, same network | 2000 | 100 | 51.5 % | +10 [−12, +33] | 16.6 | 17.0 |
+| Larger part of the time for each move | v4 engine, same network | 2000 | 100 | 52.0 % | +14 [−18, +46] | 17.2 | 17.0 |
+| Generation loop, generation 3 | candidate network, same search | 2000 | 100 | 47.0 % | −21 [−46, +4] | 17.1 | 17.0 |
+
+| Empty squares | ms | Positions | Exact search in time | Mean loss, discs | Best move | Result changed |
+|---:|---:|---:|---:|---:|---:|---:|
+| 24 | 500 | 100 | 0 % | 0.69 ± 0.20 | 81 % | 0 % |
+| 24 | 1000 | 100 | 0 % | 0.77 ± 0.27 | 83 % | 0 % |
+| 24 | 2000 | 100 | 7 % | 0.75 ± 0.27 | 83 % | 0 % |
+| 24 | 5000 | 100 | 52 % | 0.63 ± 0.27 | 86 % | 0 % |
+| 22 | 500 | 100 | 18 % | 0.58 ± 0.19 | 85 % | 0 % |
+| 22 | 1000 | 100 | 64 % | 0.32 ± 0.10 | 89 % | 0 % |
+| 22 | 2000 | 100 | 87 % | 0.10 ± 0.06 | 97 % | 0 % |
+| 22 | 5000 | 100 | 99 % | 0.02 ± 0.02 | 99 % | 0 % |
+| 20 | 500 | 100 | 90 % | 0.30 ± 0.15 | 94 % | 0 % |
+| 20 | 1000 | 100 | 99 % | 0.00 ± 0.00 | 100 % | 0 % |
+| 20 | 2000 | 100 | 100 % | 0.00 ± 0.00 | 100 % | 0 % |
+| 20 | 5000 | 100 | 100 % | 0.00 ± 0.00 | 100 % | 0 % |
+<!-- /auto:skill -->
+
 ### Positions with exact results
 
 The set has 60 000 positions. The exact solver gave the winner of each
@@ -555,7 +624,8 @@ The table comes from `rust/nnue/src/pattern.rs`.
 1. Play the timed matches for a new version:
    `tools/nnue_matrix.sh "<version> <note>" <player>`.
 2. Put the numbers that you measured by hand in
-   [docs/nnue/extra.json](docs/nnue/extra.json).
+   [docs/nnue/extra.json](docs/nnue/extra.json). The quality of play tests are in
+   [docs/nnue/skill.json](docs/nnue/skill.json).
 3. Make the charts and the tables again:
    `python3 tools/nnue_history.py --pull <host>`.
    Without `--pull`, the command does not copy the logs of the self-play runs.
