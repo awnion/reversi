@@ -1109,8 +1109,13 @@ def chart_skill_time(skill: dict) -> None:
         [
             (
                 "Time for each move",
-                "the candidate against itself at 2 000 ms",
+                "the candidate against itself at 2 000 ms, table of 16 MB",
                 skill["ladder"],
+            ),
+            (
+                "Time, larger table",
+                "the same test with a table of 64 MB",
+                skill["ladder64"],
             ),
             ("Changes at 2 000 ms", "against the candidate", skill["tests"]),
         ],
@@ -1270,11 +1275,13 @@ def table_skill(skill: dict) -> str:
         "| Test | Opponent | ms | Games | Points | Elo [95 %] | Depth | Opponent depth |",
         "|---|---|---:|---:|---:|---|---:|---:|",
     ]
-    for r in skill["ladder"]:
-        out.append(
-            f"| Candidate at {r['name']} | Candidate at 2 000 ms | {r['ms']:g} | {r['games']:g} "
-            f"| {100 * r['score']:.1f} % | {interval(r)} | {r['depth']:.1f} | {r['ref_depth']:.1f} |"
-        )
+    for key, table in (("ladder", "16 MB"), ("ladder64", "64 MB")):
+        for r in skill[key]:
+            out.append(
+                f"| Candidate at {r['name']}, table of {table} | Candidate at 2 000 ms | {r['ms']:g} "
+                f"| {r['games']:g} | {100 * r['score']:.1f} % | {interval(r)} "
+                f"| {r['depth']:.1f} | {r['ref_depth']:.1f} |"
+            )
     for r in skill["tests"]:
         out.append(
             f"| {r['name']} | {r['opponent']} | {r['ms']:g} | {r['games']:g} "

@@ -155,11 +155,14 @@ Data: [Quality of play tests](#quality-of-play-tests).
 ![Elo of the candidate with other times, and of three changes at 2 000 ms](docs/nnue/charts/skill_time.svg)
 
 - The candidate played against itself with different times, on 1 thread.
-  With 2 000 ms it is 42 Elo stronger than with 500 ms. With 4 000 ms or
-  8 000 ms it is not clearly stronger than with 2 000 ms.
-- In these matches the transposition table has 16 MB. A search of 8 000 ms
-  visits 20 million positions, and the table cannot hold them. A test with
-  64 MB, the size in the browser, is in progress.
+  With 2 000 ms it is 42 Elo stronger than with 500 ms.
+- With a transposition table of 16 MB, 4 000 ms and 8 000 ms are not clearly
+  stronger than 2 000 ms. A search of 8 000 ms visits 20 million positions,
+  and this table cannot hold them.
+- With a table of 64 MB, the size in the browser, 8 000 ms is 38 Elo
+  stronger than 2 000 ms. Thus the table size was the limit, and more time
+  gives more strength.
+- All matches on 1 thread before this test had a table of 16 MB.
 - New tests have 100 games at 2 000 ms. Such a test shows only a gain of
   approximately 30 Elo or more. A smaller gain is not a reason for a change.
 - Three changes had no clear gain at 2 000 ms: a faster exact search with an
@@ -418,10 +421,12 @@ shows the moves of the engine on positions with exact values.
 <!-- auto:skill -->
 | Test | Opponent | ms | Games | Points | Elo [95 %] | Depth | Opponent depth |
 |---|---|---:|---:|---:|---|---:|---:|
-| Candidate at 500 ms | Candidate at 2 000 ms | 500 | 100 | 44.0 % | −42 [−80, −5] | 15.1 | 16.9 |
-| Candidate at 1 000 ms | Candidate at 2 000 ms | 1000 | 100 | 48.5 % | −10 [−39, +18] | 16.1 | 17.0 |
-| Candidate at 4 000 ms | Candidate at 2 000 ms | 4000 | 100 | 51.5 % | +10 [−18, +39] | 17.8 | 17.0 |
-| Candidate at 8 000 ms | Candidate at 2 000 ms | 8000 | 100 | 50.5 % | +4 [−19, +26] | 18.5 | 16.9 |
+| Candidate at 500 ms, table of 16 MB | Candidate at 2 000 ms | 500 | 100 | 44.0 % | −42 [−80, −5] | 15.1 | 16.9 |
+| Candidate at 1 000 ms, table of 16 MB | Candidate at 2 000 ms | 1000 | 100 | 48.5 % | −10 [−39, +18] | 16.1 | 17.0 |
+| Candidate at 4 000 ms, table of 16 MB | Candidate at 2 000 ms | 4000 | 100 | 51.5 % | +10 [−18, +39] | 17.8 | 17.0 |
+| Candidate at 8 000 ms, table of 16 MB | Candidate at 2 000 ms | 8000 | 100 | 50.5 % | +4 [−19, +26] | 18.5 | 16.9 |
+| Candidate at 4 000 ms, table of 64 MB | Candidate at 2 000 ms | 4000 | 100 | 52.0 % | +14 [−22, +50] | 17.8 | 17.1 |
+| Candidate at 8 000 ms, table of 64 MB | Candidate at 2 000 ms | 8000 | 100 | 55.5 % | +38 [+10, +67] | 18.4 | 17.0 |
 | Faster exact search, earlier start of it | v4 engine, same network | 2000 | 100 | 51.5 % | +10 [−12, +33] | 16.6 | 17.0 |
 | Larger part of the time for each move | v4 engine, same network | 2000 | 100 | 52.0 % | +14 [−18, +46] | 17.2 | 17.0 |
 | Generation loop, generation 3 | candidate network, same search | 2000 | 100 | 47.0 % | −21 [−46, +4] | 17.1 | 17.0 |
