@@ -1117,6 +1117,11 @@ def chart_skill_time(skill: dict) -> None:
                 "the same test with a table of 64 MB",
                 skill["ladder64"],
             ),
+            (
+                "Table size",
+                "the candidate against itself",
+                skill["tables"],
+            ),
             ("Changes at 2 000 ms", "against the candidate", skill["tests"]),
         ],
     )
@@ -1282,7 +1287,7 @@ def table_skill(skill: dict) -> str:
                 f"| {r['games']:g} | {100 * r['score']:.1f} % | {interval(r)} "
                 f"| {r['depth']:.1f} | {r['ref_depth']:.1f} |"
             )
-    for r in skill["tests"]:
+    for r in skill["tables"] + skill["tests"]:
         out.append(
             f"| {r['name']} | {r['opponent']} | {r['ms']:g} | {r['games']:g} "
             f"| {100 * r['score']:.1f} % | {interval(r)} | {r['depth']:.1f} | {r['ref_depth']:.1f} |"

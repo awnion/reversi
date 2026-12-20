@@ -162,7 +162,10 @@ Data: [Quality of play tests](#quality-of-play-tests).
 - With a table of 64 MB, the size in the browser, 8 000 ms is 38 Elo
   stronger than 2 000 ms. Thus the table size was the limit, and more time
   gives more strength.
-- All matches on 1 thread before this test had a table of 16 MB.
+- All matches on 1 thread before this test had a table of 16 MB. At
+  2 000 ms the two table sizes are equal, thus these matches stay valid.
+- On 8 threads at 1 000 ms, a table of 256 MB is equal to the table of
+  64 MB. The browser keeps 64 MB.
 - New tests have 100 games at 2 000 ms. Such a test shows only a gain of
   approximately 30 Elo or more. A smaller gain is not a reason for a change.
 - Three changes had no clear gain at 2 000 ms: a faster exact search with an
@@ -427,6 +430,8 @@ shows the moves of the engine on positions with exact values.
 | Candidate at 8 000 ms, table of 16 MB | Candidate at 2 000 ms | 8000 | 100 | 50.5 % | +4 [−19, +26] | 18.5 | 16.9 |
 | Candidate at 4 000 ms, table of 64 MB | Candidate at 2 000 ms | 4000 | 100 | 52.0 % | +14 [−22, +50] | 17.8 | 17.1 |
 | Candidate at 8 000 ms, table of 64 MB | Candidate at 2 000 ms | 8000 | 100 | 55.5 % | +38 [+10, +67] | 18.4 | 17.0 |
+| 64 MB against 16 MB, 1 thread, 2 000 ms | candidate with a table of 16 MB | 2000 | 100 | 49.5 % | −4 [−35, +28] | 16.9 | 16.9 |
+| 256 MB against 64 MB, 8 threads, 1 000 ms | candidate with a table of 64 MB | 1000 | 100 | 50.5 % | +4 [−3, +10] | 17.4 | 17.3 |
 | Faster exact search, earlier start of it | v4 engine, same network | 2000 | 100 | 51.5 % | +10 [−12, +33] | 16.6 | 17.0 |
 | Larger part of the time for each move | v4 engine, same network | 2000 | 100 | 52.0 % | +14 [−18, +46] | 17.2 | 17.0 |
 | Generation loop, generation 3 | candidate network, same search | 2000 | 100 | 47.0 % | −21 [−46, +4] | 17.1 | 17.0 |
