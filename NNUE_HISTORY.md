@@ -197,7 +197,12 @@ Data: [Quality of play tests](#quality-of-play-tests).
 - The generation loop gives each position a value from a search of depth 8.
   The engine in the browser searches to depth 15 or more, thus it searches
   deeper than its teacher. Generation 3 of the loop is not stronger than the
-  candidate. A test with values from a deeper search is in progress.
+  candidate.
+- The work on new networks stopped on 2026-12-20. The generation loop
+  stopped after generation 5. A test with values from a deeper search
+  (1.4 million positions for each value) stopped during the calculation of
+  the values, with 210 000 of 570 000 positions done. No network learned
+  from these values, thus the test has no result.
 - A network with a second layer of 64 has the same result on positions with
   exact results. Its test at 500 ms is not done.
 
