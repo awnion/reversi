@@ -140,6 +140,43 @@ export async function createZeroRevBot(
       timeLimitMs: number,
     ): Promise<PositionAnalysis> {
       const { blackLow, blackHigh, whiteLow, whiteHigh } = toBitboards(state);
+      if (network === 'nuerev') {
+        // Layout: [depth, square, value, solved, square, value, solved, ...]
+        const raw = wasm.analyze_moves(
+          blackLow,
+          blackHigh,
+          whiteLow,
+          whiteHigh,
+          state.currentPlayer === 'black',
+          timeLimitMs,
+        );
+        const depth = raw[0] ?? 0;
+        const moves: MoveEval[] = [];
+        for (let i = 1; i + 2 < raw.length; i += 3) {
+          const idx = raw[i] as number;
+          moves.push({
+            position: { row: Math.floor(idx / 8), col: idx % 8 },
+            score: raw[i + 1] as number,
+            depth,
+            solved: raw[i + 2] === 1,
+          });
+        }
+        // A won game first, a lost game last; between them, the chances.
+        const rank = (move: MoveEval) =>
+          move.solved
+            ? Math.sign(move.score) * 2 + move.score / 100
+            : move.score;
+        moves.sort((a, b) => rank(b) - rank(a));
+        const best = moves[0];
+        return {
+          bestMove: best?.position ?? null,
+          score: best?.score ?? 0,
+          depth,
+          moves,
+          value: wasm.last_value(),
+          complete: wasm.analysis_complete(),
+        };
+      }
       const policyArr = wasm.analyze_position(
         blackLow,
         blackHigh,

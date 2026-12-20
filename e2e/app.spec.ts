@@ -330,12 +330,22 @@ test('analysis switch: the engine annotates every position while it is on', asyn
   // One note per legal move, exactly one marked as the best.
   await expect(page.locator('.rv-note')).toHaveCount(4);
   await expect(page.locator('.rv-note[data-best="true"]')).toHaveCount(1);
-  // ZeroRev, the default, answers with shares of its search.
+  // NueRev, the default, answers with the chance to win after each move.
+  await expect(
+    page.locator('.analysis-engine[aria-pressed="true"]'),
+  ).toHaveText('NueRev');
   await expect(page.locator('.rv-note').first()).toHaveText(/^\d+%$/);
-  await expect(page.locator('#analysis-results')).toContainText('simulations');
-  // The eval bar: ZeroRev's chance to win.
+  await expect(page.locator('#analysis-results')).toContainText('moves deep');
+  // The eval bar: the mover's chance to win.
   const evalBar = page.locator('#eval-bar');
   await expect(evalBar).toBeVisible();
+  await expect(page.locator('#eval-label')).toHaveText(/^\d+%$/);
+
+  // ZeroRev answers with shares of its search.
+  await page.locator('.analysis-engine', { hasText: 'ZeroRev' }).click();
+  await expect(page.locator('.rv-note')).toHaveCount(4);
+  await expect(page.locator('.rv-note').first()).toHaveText(/^\d+%$/);
+  await expect(page.locator('#analysis-results')).toContainText('simulations');
   await expect(page.locator('#eval-label')).toHaveText(/^\d+%$/);
 
   // Minimax answers with scores, and so does its bar.
@@ -345,7 +355,7 @@ test('analysis switch: the engine annotates every position while it is on', asyn
   );
   await expect(page.locator('#eval-label')).toHaveText(/^\d+$/);
   await expect(page.locator('#analysis-results')).toContainText('moves deep');
-  await page.locator('.analysis-engine', { hasText: 'ZeroRev' }).click();
+  await page.locator('.analysis-engine', { hasText: 'NueRev' }).click();
 
   // After a move the new position is analyzed without asking again.
   await page.locator('.rv-square[data-legal="true"]').first().click();
@@ -408,7 +418,7 @@ test('analysis found so far comes back when the switch is turned on again', asyn
   expect(seen.before).toHaveLength(4);
   expect(seen.off).toEqual([]);
   expect(seen.after).toEqual(seen.before);
-  await expect(page.locator('#analysis-results')).toContainText('simulations');
+  await expect(page.locator('#analysis-results')).toContainText('moves deep');
 });
 
 test('the board sits evenly inside its frame', async ({ page }) => {
