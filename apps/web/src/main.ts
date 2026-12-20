@@ -750,7 +750,11 @@ function engineVerdict(engine: BotId, result: Analysis, mover: Disc): Verdict {
   const forBlack = (share: number) => (mover === 'black' ? share : 1 - share);
   const leadOf = (black: number): Disc | null =>
     black === 0.5 ? null : black > 0.5 ? 'black' : 'white';
-  const solvedMove = result.moves[0]?.solved ? result.moves[0] : null;
+  // Only when every move is played out is the best one the result of the
+  // position: a move still being searched may turn out better.
+  const solvedMove = result.moves.every((move) => move.solved)
+    ? result.moves[0]
+    : null;
   if (solvedMove) {
     // NueRev has played the game out: the result with best play.
     const margin = Math.abs(solvedMove.score);
