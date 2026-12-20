@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 270" width="880" height="270" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="269" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Search: deeper and faster</text>
+  <text x="24.0" y="51.0" class="m">Depth and speed: 100 ms for each move, 1 thread. Speed-up: fixed positions, v0 = ×1.</text>
+  <text x="24.0" y="86.0" class="b sm">Search depth, plies</text>
+  <line x1="48.0" y1="96.0" x2="48.0" y2="252.0" class="s-axis" stroke-width="1.0"/>
+  <text x="24.0" y="113.0" class="m">v0</text>
+  <path d="M48.0,100.0 H119.4 Q123.4,100.0 123.4,104.0 V114.0 Q123.4,118.0 119.4,118.0 H48.0 Z" class="f-nue"/>
+  <text x="129.4" y="113.0" class="b">7.9</text>
+  <text x="24.0" y="139.0" class="m">v1</text>
+  <path d="M48.0,126.0 H139.4 Q143.4,126.0 143.4,130.0 V140.0 Q143.4,144.0 139.4,144.0 H48.0 Z" class="f-nue"/>
+  <text x="149.4" y="139.0" class="b">10.1</text>
+  <text x="24.0" y="165.0" class="m">v2</text>
+  <path d="M48.0,152.0 H161.9 Q165.9,152.0 165.9,156.0 V166.0 Q165.9,170.0 161.9,170.0 H48.0 Z" class="f-nue"/>
+  <text x="171.9" y="165.0" class="b">12.4</text>
+  <text x="24.0" y="191.0" class="m">v3</text>
+  <path d="M48.0,178.0 H155.2 Q159.2,178.0 159.2,182.0 V192.0 Q159.2,196.0 155.2,196.0 H48.0 Z" class="f-nue"/>
+  <text x="165.2" y="191.0" class="b">11.7</text>
+  <text x="24.0" y="217.0" class="m">v3.1</text>
+  <path d="M48.0,204.0 H156.7 Q160.7,204.0 160.7,208.0 V218.0 Q160.7,222.0 156.7,222.0 H48.0 Z" class="f-nue"/>
+  <text x="166.7" y="217.0" class="b">11.9</text>
+  <text x="24.0" y="243.0" class="m">v4</text>
+  <path d="M48.0,230.0 H164.0 Q168.0,230.0 168.0,234.0 V244.0 Q168.0,248.0 164.0,248.0 H48.0 Z" class="f-nue"/>
+  <text x="174.0" y="243.0" class="b">12.7</text>
+  <text x="238.0" y="86.0" class="b sm">Speed, million positions/s</text>
+  <line x1="262.0" y1="96.0" x2="262.0" y2="252.0" class="s-axis" stroke-width="1.0"/>
+  <text x="238.0" y="113.0" class="m">v0</text>
+  <path d="M262.0,100.0 H271.4 Q275.4,100.0 275.4,104.0 V114.0 Q275.4,118.0 271.4,118.0 H262.0 Z" class="f-nue"/>
+  <text x="281.4" y="113.0" class="b">0.51</text>
+  <text x="238.0" y="139.0" class="m">v1</text>
+  <path d="M262.0,126.0 H299.0 Q303.0,126.0 303.0,130.0 V140.0 Q303.0,144.0 299.0,144.0 H262.0 Z" class="f-nue"/>
+  <text x="309.0" y="139.0" class="b">1.57</text>
+  <text x="238.0" y="165.0" class="m">v2</text>
+  <path d="M262.0,152.0 H320.8 Q324.8,152.0 324.8,156.0 V166.0 Q324.8,170.0 320.8,170.0 H262.0 Z" class="f-nue"/>
+  <text x="330.8" y="165.0" class="b">2.40</text>
+  <text x="238.0" y="191.0" class="m">v3</text>
+  <path d="M262.0,178.0 H307.2 Q311.2,178.0 311.2,182.0 V192.0 Q311.2,196.0 307.2,196.0 H262.0 Z" class="f-nue"/>
+  <text x="317.2" y="191.0" class="b">1.88</text>
+  <text x="238.0" y="217.0" class="m">v3.1</text>
+  <path d="M262.0,204.0 H312.5 Q316.5,204.0 316.5,208.0 V218.0 Q316.5,222.0 312.5,222.0 H262.0 Z" class="f-nue"/>
+  <text x="322.5" y="217.0" class="b">2.08</text>
+  <text x="238.0" y="243.0" class="m">v4</text>
+  <path d="M262.0,230.0 H378.0 Q382.0,230.0 382.0,234.0 V244.0 Q382.0,248.0 378.0,248.0 H262.0 Z" class="f-nue"/>
+  <text x="388.0" y="243.0" class="b">4.58</text>
+  <text x="452.0" y="86.0" class="b sm">Depth-8 search, speed-up</text>
+  <line x1="476.0" y1="96.0" x2="476.0" y2="252.0" class="s-axis" stroke-width="1.0"/>
+  <text x="452.0" y="113.0" class="m">v0</text>
+  <path d="M476.0,100.0 H477.4 Q481.4,100.0 481.4,104.0 V114.0 Q481.4,118.0 477.4,118.0 H476.0 Z" class="f-nue"/>
+  <text x="487.4" y="113.0" class="b">×1</text>
+  <text x="452.0" y="139.0" class="m">v1</text>
+  <path d="M476.0,126.0 H532.9 Q536.9,126.0 536.9,130.0 V140.0 Q536.9,144.0 532.9,144.0 H476.0 Z" class="f-nue"/>
+  <text x="542.9" y="139.0" class="b">×11.3</text>
+  <text x="452.0" y="165.0" class="m">v2</text>
+  <path d="M476.0,152.0 H592.0 Q596.0,152.0 596.0,156.0 V166.0 Q596.0,170.0 592.0,170.0 H476.0 Z" class="f-nue"/>
+  <text x="602.0" y="165.0" class="b">×22.3</text>
+  <text x="452.0" y="191.0" class="m">v3</text>
+  <text x="482.0" y="191.0" class="m sm">not measured</text>
+  <text x="452.0" y="217.0" class="m">v3.1</text>
+  <text x="482.0" y="217.0" class="m sm">not measured</text>
+  <text x="452.0" y="243.0" class="m">v4</text>
+  <text x="482.0" y="243.0" class="m sm">not measured</text>
+  <text x="666.0" y="86.0" class="b sm">Exact solver, speed-up</text>
+  <line x1="690.0" y1="96.0" x2="690.0" y2="252.0" class="s-axis" stroke-width="1.0"/>
+  <text x="666.0" y="113.0" class="m">v0</text>
+  <path d="M690.0,100.0 H690.0 Q692.6,100.0 692.6,102.6 V115.4 Q692.6,118.0 690.0,118.0 H690.0 Z" class="f-nue"/>
+  <text x="698.6" y="113.0" class="b">×1</text>
+  <text x="666.0" y="139.0" class="m">v1</text>
+  <path d="M690.0,126.0 H746.0 Q750.0,126.0 750.0,130.0 V140.0 Q750.0,144.0 746.0,144.0 H690.0 Z" class="f-nue"/>
+  <text x="756.0" y="139.0" class="b">×23.2</text>
+  <text x="666.0" y="165.0" class="m">v2</text>
+  <path d="M690.0,152.0 H806.0 Q810.0,152.0 810.0,156.0 V166.0 Q810.0,170.0 806.0,170.0 H690.0 Z" class="f-nue"/>
+  <text x="816.0" y="165.0" class="b">×46.4</text>
+  <text x="666.0" y="191.0" class="m">v3</text>
+  <text x="696.0" y="191.0" class="m sm">not measured</text>
+  <text x="666.0" y="217.0" class="m">v3.1</text>
+  <text x="696.0" y="217.0" class="m sm">not measured</text>
+  <text x="666.0" y="243.0" class="m">v4</text>
+  <text x="696.0" y="243.0" class="m sm">not measured</text>
+</svg>

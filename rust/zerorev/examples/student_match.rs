@@ -1,17 +1,28 @@
 //! Round robin using the embedded browser weights and fixed MCTS budgets.
+//!
+//! `student_match <pairs> <simulations> <threads>`
 use reversi_mcts::play_match_from;
 use reversi_mcts::random_opening;
 use reversi_zerorev::make_eval;
+
+const USAGE: &str = "usage: student_match <pairs> <simulations> <threads> (all positive)";
+
 fn main() {
+    let parsed: Result<Vec<usize>, _> = std::env::args().skip(1).map(|a| a.parse()).collect();
+    let Some([pairs, sims, threads]) = parsed
+        .ok()
+        .and_then(|n| <[usize; 3]>::try_from(n).ok())
+        .filter(|n| n.iter().all(|&x| x > 0))
+    else {
+        eprintln!("{USAGE}");
+        std::process::exit(2);
+    };
+    let sims = u32::try_from(sims).unwrap_or(u32::MAX);
+
     let names = ["nuerev", "int8rev", "champion", "zerorev6x48"];
     let nets = names.map(make_eval);
-    let args: Vec<_> = std::env::args().collect();
-    let pairs: usize = args[1].parse().unwrap();
-    let sims: u32 = args[2].parse().unwrap();
-    let threads: usize = args[3].parse().unwrap();
-    assert!(pairs > 0 && sims > 0 && threads > 0);
-    for i in 0..4 {
-        for j in i + 1..4 {
+    for i in 0..names.len() {
+        for j in i + 1..names.len() {
             let play = |id: usize| {
                 let mut points = 0.;
                 for seed in (id..pairs).step_by(threads) {

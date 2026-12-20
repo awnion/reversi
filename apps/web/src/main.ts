@@ -86,7 +86,7 @@ const BOTS: {
 
 const SIDES: Disc[] = ['black', 'white'];
 /** Bots that can annotate a position, in the order they are offered. */
-const ANALYSIS_ENGINES: BotId[] = ['zerorev', 'minimax'];
+const ANALYSIS_ENGINES: BotId[] = ['nuerev', 'zerorev', 'minimax'];
 /** Time per move a bot can be given with one click, in milliseconds. */
 const THINK_PRESETS_MS = [500, 1000, 2000, 5000];
 const DEFAULT_THINK_MS = 1000;
@@ -667,7 +667,19 @@ type Analysis = Awaited<ReturnType<BotPlayer['analyzePosition']>>;
  */
 const analysisFound = new Map<BotId, { state: GameState; result: Analysis }>();
 
-/** How far an analysis has got: simulations, or depth for Minimax. */
+/**
+ * What an engine writes on a move: its chance to win after it (NueRev), the
+ * share of the search it got (the bots that search by simulation), or a
+ * score in points (Minimax).
+ */
+type AnalysisKind = 'chance' | 'share' | 'points';
+
+function analysisKind(engine: BotId): AnalysisKind {
+  if (engine === 'nuerev') return 'chance';
+  return engine === 'minimax' ? 'points' : 'share';
+}
+
+/** How far an analysis has got: simulations, or depth for a search by depth. */
 function analysisEffort(result: Analysis): number {
   return result.simulations ?? result.depth;
 }
@@ -738,6 +750,26 @@ function engineVerdict(engine: BotId, result: Analysis, mover: Disc): Verdict {
   const forBlack = (share: number) => (mover === 'black' ? share : 1 - share);
   const leadOf = (black: number): Disc | null =>
     black === 0.5 ? null : black > 0.5 ? 'black' : 'white';
+  // Only when every move is played out is the best one the result of the
+  // position: a move still being searched may turn out better.
+  const solvedMove = result.moves.every((move) => move.solved)
+    ? result.moves[0]
+    : null;
+  if (solvedMove) {
+    // NueRev has played the game out: the result with best play.
+    const margin = Math.abs(solvedMove.score);
+    const black = margin === 0 ? 0.5 : forBlack(solvedMove.score > 0 ? 1 : 0);
+    const lead = leadOf(black);
+    return {
+      black,
+      lead,
+      value: lead ? String(margin) : '½',
+      unit: lead ? 'discs, solved' : 'draw, solved',
+      description: lead
+        ? `${capitalize(lead)} wins by ${margin} discs with best play`
+        : 'A draw with best play',
+    };
+  }
   if (engine !== 'minimax') {
     // The network's value: −1 a loss, +1 a win for the side to move.
     const black = forBlack(((result.value ?? 0) + 1) / 2);
@@ -801,15 +833,25 @@ function minimaxNote(score: number): string {
   return solved > 0 ? `W${solved}` : `L${-solved}`;
 }
 
+/** NueRev on a square: the mover's chance to win, or the result once solved. */
+function chanceNote(score: number, solved: boolean): string {
+  if (!solved) return `${Math.round(((score + 1) / 2) * 100)}%`;
+  if (score === 0) return '½';
+  return score > 0 ? `W${score}` : `L${-score}`;
+}
+
 function showAnalysis(engine: BotId, state: GameState, result: Analysis): void {
   const name = BOTS.find((bot) => bot.id === engine)?.name ?? engine;
-  const isSearchShare = engine !== 'minimax';
+  const kind = analysisKind(engine);
   board.setNotes(
     result.moves.map((move, index) => ({
       position: move.position,
-      label: isSearchShare
-        ? `${Math.round(move.score * 100)}%`
-        : minimaxNote(move.score),
+      label:
+        kind === 'chance'
+          ? chanceNote(move.score, move.solved === true)
+          : kind === 'share'
+            ? `${Math.round(move.score * 100)}%`
+            : minimaxNote(move.score),
       best: index === 0,
     })),
   );
@@ -821,17 +863,21 @@ function showAnalysis(engine: BotId, state: GameState, result: Analysis): void {
   // looked. The numbers on the board are explained on hover.
   const best = result.bestMove;
   const final = result.complete ? ', final' : '';
-  const effort = isSearchShare
-    ? figureHtml(
-        compactNumber.format(result.simulations ?? 0),
-        `simulations${final}`,
-      )
-    : figureHtml(String(result.depth), `moves deep${final}`);
+  const effort =
+    kind === 'share'
+      ? figureHtml(
+          compactNumber.format(result.simulations ?? 0),
+          `simulations${final}`,
+        )
+      : figureHtml(String(result.depth), `moves deep${final}`);
   analysisResultsNode.dataset.kind = 'readout';
   delete analysisResultsNode.dataset.pending;
-  analysisResultsNode.title = isSearchShare
-    ? `On the board: the share of ${name}'s search each move got.`
-    : `On the board: ${name}'s score for each move.`;
+  analysisResultsNode.title =
+    kind === 'chance'
+      ? `On the board: the chance to win after each move, as ${name} sees it.`
+      : kind === 'share'
+        ? `On the board: the share of ${name}'s search each move got.`
+        : `On the board: ${name}'s score for each move.`;
   analysisResultsNode.innerHTML =
     figureHtml(verdict.value, verdict.unit, verdict.lead) +
     figureHtml(best ? squareName(best.row, best.col) : '–', 'best move') +
@@ -840,14 +886,14 @@ function showAnalysis(engine: BotId, state: GameState, result: Analysis): void {
 
 /** The readout before the first result: the figures, still blank. */
 function showAnalysisPending(engine: BotId): void {
-  const isSearchShare = engine !== 'minimax';
+  const kind = analysisKind(engine);
   analysisResultsNode.dataset.kind = 'readout';
   analysisResultsNode.dataset.pending = 'true';
   analysisResultsNode.title = '';
   analysisResultsNode.innerHTML =
-    figureHtml('–', isSearchShare ? 'to win' : 'points ahead') +
+    figureHtml('–', kind === 'points' ? 'points ahead' : 'to win') +
     figureHtml('–', 'best move') +
-    figureHtml('–', isSearchShare ? 'simulations' : 'moves deep');
+    figureHtml('–', kind === 'share' ? 'simulations' : 'moves deep');
 }
 
 /** A short line in place of the readout. */
@@ -874,7 +920,8 @@ function restartAnalysis(): void {
 
   // A Minimax call finishes a whole depth and may take many seconds; it
   // cannot be interrupted, so it is thrown away together with its worker.
-  // A ZeroRev call ends within a slice, and the next one waits behind it.
+  // A call of the other engines ends within a slice, and the next one waits
+  // behind it.
   if (analyzingEngine === 'minimax') {
     analysisPool?.terminate();
     analysisPool = null;

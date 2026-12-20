@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 280" width="880" height="280" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="279" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Share of points against each MCTS bot</text>
+  <text x="24.0" y="51.0" class="m">The same games. A win is 1 point, a draw is ½ point. More than 50 %: NueRev is stronger.</text>
+  <rect x="24.0" y="70.0" width="10.0" height="10.0" rx="2" class="f-c1"/>
+  <text x="40.0" y="79.0" class="b">ZeroRev 4×32</text>
+  <text x="24.0" y="109.0" class="m">v0</text>
+  <rect x="54.0" y="96.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M54.0,96.0 H162.6 Q166.6,96.0 166.6,100.0 V110.0 Q166.6,114.0 162.6,114.0 H54.0 Z" class="f-c1"/>
+  <text x="282.7" y="109.0" class="b" text-anchor="end">61 %</text>
+  <text x="24.0" y="135.0" class="m">v1</text>
+  <rect x="54.0" y="122.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M54.0,122.0 H187.1 Q191.1,122.0 191.1,126.0 V136.0 Q191.1,140.0 187.1,140.0 H54.0 Z" class="f-c1"/>
+  <text x="282.7" y="135.0" class="b" text-anchor="end">74 %</text>
+  <text x="24.0" y="161.0" class="m">v2</text>
+  <rect x="54.0" y="148.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M54.0,148.0 H200.5 Q204.5,148.0 204.5,152.0 V162.0 Q204.5,166.0 200.5,166.0 H54.0 Z" class="f-c1"/>
+  <text x="282.7" y="161.0" class="b" text-anchor="end">82 %</text>
+  <text x="24.0" y="187.0" class="m">v3</text>
+  <rect x="54.0" y="174.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M54.0,174.0 H216.2 Q220.2,174.0 220.2,178.0 V188.0 Q220.2,192.0 216.2,192.0 H54.0 Z" class="f-c1"/>
+  <text x="282.7" y="187.0" class="b" text-anchor="end">90 %</text>
+  <text x="24.0" y="213.0" class="m">v3.1</text>
+  <rect x="54.0" y="200.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M54.0,200.0 H210.7 Q214.7,200.0 214.7,204.0 V214.0 Q214.7,218.0 210.7,218.0 H54.0 Z" class="f-c1"/>
+  <text x="282.7" y="213.0" class="b" text-anchor="end">87 %</text>
+  <text x="24.0" y="239.0" class="m">v4</text>
+  <rect x="54.0" y="226.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M54.0,226.0 H220.4 Q224.4,226.0 224.4,230.0 V240.0 Q224.4,244.0 220.4,244.0 H54.0 Z" class="f-c1"/>
+  <text x="282.7" y="239.0" class="b" text-anchor="end">92 %</text>
+  <line x1="146.3" y1="92.0" x2="146.3" y2="246.0" class="s-ink" stroke-width="1.0" stroke-dasharray="2,3" opacity="0.7"/>
+  <text x="146.3" y="260.0" class="m sm" text-anchor="middle">50 %</text>
+  <rect x="310.7" y="70.0" width="10.0" height="10.0" rx="2" class="f-c2"/>
+  <text x="326.7" y="79.0" class="b">ZeroRev 6×48</text>
+  <text x="310.7" y="109.0" class="m">v0</text>
+  <rect x="340.7" y="96.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M340.7,96.0 H443.3 Q447.3,96.0 447.3,100.0 V110.0 Q447.3,114.0 443.3,114.0 H340.7 Z" class="f-c2"/>
+  <text x="569.3" y="109.0" class="b" text-anchor="end">58 %</text>
+  <text x="310.7" y="135.0" class="m">v1</text>
+  <rect x="340.7" y="122.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M340.7,122.0 H462.7 Q466.7,122.0 466.7,126.0 V136.0 Q466.7,140.0 462.7,140.0 H340.7 Z" class="f-c2"/>
+  <text x="569.3" y="135.0" class="b" text-anchor="end">68 %</text>
+  <text x="310.7" y="161.0" class="m">v2</text>
+  <rect x="340.7" y="148.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M340.7,148.0 H486.2 Q490.2,148.0 490.2,152.0 V162.0 Q490.2,166.0 486.2,166.0 H340.7 Z" class="f-c2"/>
+  <text x="569.3" y="161.0" class="b" text-anchor="end">81 %</text>
+  <text x="310.7" y="187.0" class="m">v3</text>
+  <rect x="340.7" y="174.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M340.7,174.0 H499.6 Q503.6,174.0 503.6,178.0 V188.0 Q503.6,192.0 499.6,192.0 H340.7 Z" class="f-c2"/>
+  <text x="569.3" y="187.0" class="b" text-anchor="end">88 %</text>
+  <text x="310.7" y="213.0" class="m">v3.1</text>
+  <rect x="340.7" y="200.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M340.7,200.0 H496.4 Q500.4,200.0 500.4,204.0 V214.0 Q500.4,218.0 496.4,218.0 H340.7 Z" class="f-c2"/>
+  <text x="569.3" y="213.0" class="b" text-anchor="end">86 %</text>
+  <text x="310.7" y="239.0" class="m">v4</text>
+  <rect x="340.7" y="226.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M340.7,226.0 H510.3 Q514.3,226.0 514.3,230.0 V240.0 Q514.3,244.0 510.3,244.0 H340.7 Z" class="f-c2"/>
+  <text x="569.3" y="239.0" class="b" text-anchor="end">94 %</text>
+  <line x1="433.0" y1="92.0" x2="433.0" y2="246.0" class="s-ink" stroke-width="1.0" stroke-dasharray="2,3" opacity="0.7"/>
+  <text x="433.0" y="260.0" class="m sm" text-anchor="middle">50 %</text>
+  <rect x="597.3" y="70.0" width="10.0" height="10.0" rx="2" class="f-c3"/>
+  <text x="613.3" y="79.0" class="b">NueRev with MCTS</text>
+  <text x="597.3" y="109.0" class="m">v0</text>
+  <rect x="627.3" y="96.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M627.3,96.0 H682.9 Q686.9,96.0 686.9,100.0 V110.0 Q686.9,114.0 682.9,114.0 H627.3 Z" class="f-c3"/>
+  <text x="856.0" y="109.0" class="b" text-anchor="end">32 %</text>
+  <text x="597.3" y="135.0" class="m">v1</text>
+  <rect x="627.3" y="122.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M627.3,122.0 H706.9 Q710.9,122.0 710.9,126.0 V136.0 Q710.9,140.0 706.9,140.0 H627.3 Z" class="f-c3"/>
+  <text x="856.0" y="135.0" class="b" text-anchor="end">45 %</text>
+  <text x="597.3" y="161.0" class="m">v2</text>
+  <rect x="627.3" y="148.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M627.3,148.0 H739.2 Q743.2,148.0 743.2,152.0 V162.0 Q743.2,166.0 739.2,166.0 H627.3 Z" class="f-c3"/>
+  <text x="856.0" y="161.0" class="b" text-anchor="end">63 %</text>
+  <text x="597.3" y="187.0" class="m">v3</text>
+  <rect x="627.3" y="174.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M627.3,174.0 H753.5 Q757.5,174.0 757.5,178.0 V188.0 Q757.5,192.0 753.5,192.0 H627.3 Z" class="f-c3"/>
+  <text x="856.0" y="187.0" class="b" text-anchor="end">70 %</text>
+  <text x="597.3" y="213.0" class="m">v3.1</text>
+  <rect x="627.3" y="200.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M627.3,200.0 H755.4 Q759.4,200.0 759.4,204.0 V214.0 Q759.4,218.0 755.4,218.0 H627.3 Z" class="f-c3"/>
+  <text x="856.0" y="213.0" class="b" text-anchor="end">72 %</text>
+  <text x="597.3" y="239.0" class="m">v4</text>
+  <rect x="627.3" y="226.0" width="184.7" height="18.0" rx="4" class="f-grid"/>
+  <path d="M627.3,226.0 H763.2 Q767.2,226.0 767.2,230.0 V240.0 Q767.2,244.0 763.2,244.0 H627.3 Z" class="f-c3"/>
+  <text x="856.0" y="239.0" class="b" text-anchor="end">76 %</text>
+  <line x1="719.7" y1="92.0" x2="719.7" y2="246.0" class="s-ink" stroke-width="1.0" stroke-dasharray="2,3" opacity="0.7"/>
+  <text x="719.7" y="260.0" class="m sm" text-anchor="middle">50 %</text>
+</svg>

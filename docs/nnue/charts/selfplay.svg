@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="399" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Self-play: strength against training time</text>
+  <text x="24.0" y="51.0" class="m">Elo against the NueRev v0 network, 50 ms for each move, 200 games for each point. Band: 95 % interval.</text>
+  <line x1="64.0" y1="322.0" x2="664.0" y2="322.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="326.0" class="m" text-anchor="end">−600</text>
+  <line x1="64.0" y1="292.2" x2="664.0" y2="292.2" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="296.2" class="m" text-anchor="end">−500</text>
+  <line x1="64.0" y1="262.5" x2="664.0" y2="262.5" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="266.5" class="m" text-anchor="end">−400</text>
+  <line x1="64.0" y1="232.8" x2="664.0" y2="232.8" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="236.8" class="m" text-anchor="end">−300</text>
+  <line x1="64.0" y1="203.0" x2="664.0" y2="203.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="207.0" class="m" text-anchor="end">−200</text>
+  <line x1="64.0" y1="173.2" x2="664.0" y2="173.2" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="177.2" class="m" text-anchor="end">−100</text>
+  <line x1="64.0" y1="143.5" x2="664.0" y2="143.5" class="s-axis" stroke-width="1.5"/>
+  <text x="56.0" y="147.5" class="m" text-anchor="end">0</text>
+  <line x1="64.0" y1="113.8" x2="664.0" y2="113.8" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="117.8" class="m" text-anchor="end">+100</text>
+  <line x1="64.0" y1="84.0" x2="664.0" y2="84.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="88.0" class="m" text-anchor="end">+200</text>
+  <text x="64.0" y="342.0" class="m" text-anchor="middle">0</text>
+  <text x="164.0" y="342.0" class="m" text-anchor="middle">10</text>
+  <text x="264.0" y="342.0" class="m" text-anchor="middle">20</text>
+  <text x="364.0" y="342.0" class="m" text-anchor="middle">30</text>
+  <text x="464.0" y="342.0" class="m" text-anchor="middle">40</text>
+  <text x="564.0" y="342.0" class="m" text-anchor="middle">50</text>
+  <text x="664.0" y="342.0" class="m" text-anchor="middle">60</text>
+  <text x="364.0" y="362.0" class="m sm" text-anchor="middle">minutes of self-play and training</text>
+  <polygon points="96.9,138.0 135.8,125.7 173.3,118.1 210.5,121.5 222.6,123.0 234.6,103.5 247.0,123.7 259.2,118.5 271.1,106.5 282.6,111.8 294.6,122.2 306.4,121.6 318.2,111.7 332.3,113.1 350.6,119.3 368.5,109.0 387.5,113.4 405.1,102.9 423.6,121.5 443.1,115.1 461.8,108.0 478.8,100.8 496.1,99.4 514.4,111.0 531.5,111.6 548.5,110.0 565.2,117.4 582.4,119.6 600.2,100.9 617.5,109.3 617.5,134.1 600.2,126.8 582.4,143.2 565.2,138.0 548.5,134.5 531.5,135.2 514.4,134.7 496.1,123.9 478.8,126.9 461.8,132.2 443.1,138.1 423.6,142.5 405.1,125.1 387.5,136.6 368.5,131.2 350.6,144.6 332.3,136.9 318.2,131.9 306.4,144.4 294.6,147.0 282.6,137.1 271.1,130.3 259.2,141.2 247.0,145.5 234.6,127.7 222.6,147.2 210.5,145.5 173.3,140.5 135.8,147.7 96.9,160.5" class="f-nue" opacity="0.16"/>
+  <path d="M96.9,149.2 L135.8,136.8 L173.3,129.5 L210.5,133.7 L222.6,135.2 L234.6,116.0 L247.0,134.7 L259.2,130.0 L271.1,118.7 L282.6,124.7 L294.6,134.7 L306.4,133.1 L318.2,122.0 L332.3,125.2 L350.6,132.1 L368.5,120.4 L387.5,125.2 L405.1,114.3 L423.6,132.1 L443.1,126.8 L461.8,120.4 L478.8,114.3 L496.1,112.1 L514.4,123.1 L531.5,123.6 L548.5,122.6 L565.2,127.9 L582.4,131.6 L600.2,114.3 L617.5,122.0" fill="none" class="s-nue" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="96.9" cy="149.2" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="135.8" cy="136.8" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="173.3" cy="129.5" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="210.5" cy="133.7" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="222.6" cy="135.2" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="234.6" cy="116.0" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="247.0" cy="134.7" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="259.2" cy="130.0" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="271.1" cy="118.7" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="282.6" cy="124.7" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="294.6" cy="134.7" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="306.4" cy="133.1" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="318.2" cy="122.0" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="332.3" cy="125.2" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="350.6" cy="132.1" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="368.5" cy="120.4" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="387.5" cy="125.2" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="405.1" cy="114.3" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="423.6" cy="132.1" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="443.1" cy="126.8" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="461.8" cy="120.4" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="478.8" cy="114.3" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="496.1" cy="112.1" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="514.4" cy="123.1" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="531.5" cy="123.6" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="548.5" cy="122.6" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="565.2" cy="127.9" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="582.4" cy="131.6" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="600.2" cy="114.3" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <circle cx="617.5" cy="122.0" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <polygon points="242.7,268.7 286.2,180.7 317.2,151.0 347.1,146.7 375.3,139.2 401.7,126.3 425.2,127.3 448.4,125.4 471.4,119.0 493.2,122.8 514.9,122.0 536.1,121.4 558.2,108.9 572.2,114.4 585.9,113.0 599.8,110.4 613.6,105.0 627.1,125.3 627.1,147.0 613.6,130.6 599.8,137.2 585.9,138.0 572.2,139.8 558.2,132.4 536.1,142.6 514.9,145.1 493.2,145.3 471.4,143.7 448.4,148.0 425.2,152.3 401.7,149.2 375.3,163.5 347.1,172.0 317.2,177.5 286.2,208.1 242.7,322.0" class="f-alt" opacity="0.16"/>
+  <path d="M242.7,293.0 L286.2,193.6 L317.2,163.9 L347.1,159.1 L375.3,151.3 L401.7,137.8 L425.2,139.9 L448.4,136.8 L471.4,131.6 L493.2,134.2 L514.9,133.7 L536.1,132.1 L558.2,120.9 L572.2,127.3 L585.9,125.8 L599.8,124.2 L613.6,118.2 L627.1,136.2" fill="none" class="s-alt" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="242.7" cy="293.0" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="286.2" cy="193.6" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="317.2" cy="163.9" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="347.1" cy="159.1" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="375.3" cy="151.3" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="401.7" cy="137.8" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="425.2" cy="139.9" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="448.4" cy="136.8" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="471.4" cy="131.6" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="493.2" cy="134.2" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="514.9" cy="133.7" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="536.1" cy="132.1" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="558.2" cy="120.9" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="572.2" cy="127.3" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="585.9" cy="125.8" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="599.8" cy="124.2" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="613.6" cy="118.2" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <circle cx="627.1" cy="136.2" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <text x="252.7" y="297.0" class="m sm">generation 1: −503</text>
+  <line x1="624.5" y1="122.0" x2="678.0" y2="104.1" class="s-nue" stroke-width="1.0" opacity="0.6"/>
+  <rect x="682.0" y="99.1" width="10.0" height="10.0" rx="2" class="f-nue"/>
+  <text x="698.0" y="102.1" class="b">Start: NueRev weights</text>
+  <text x="698.0" y="117.1" class="m sm">+72 Elo</text>
+  <text x="698.0" y="131.1" class="m sm">generation 30, 55 min</text>
+  <line x1="634.1" y1="136.2" x2="678.0" y2="154.1" class="s-alt" stroke-width="1.0" opacity="0.6"/>
+  <rect x="682.0" y="149.1" width="10.0" height="10.0" rx="2" class="f-alt"/>
+  <text x="698.0" y="152.1" class="b">Start: random weights</text>
+  <text x="698.0" y="167.1" class="m sm">+24 Elo</text>
+  <text x="698.0" y="181.1" class="m sm">generation 18, 56 min</text>
+</svg>

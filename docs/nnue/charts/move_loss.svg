@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" width="880" height="500" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="499" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Discs lost for each move near the end of the game</text>
+  <text x="24.0" y="51.0" class="m">100 positions for each number of empty squares. The solver gave the exact value of each move.</text>
+  <text x="150.0" y="86.0" class="m sm">mean loss, discs</text>
+  <text x="580.0" y="86.0" class="m sm" text-anchor="end">best move</text>
+  <text x="710.0" y="86.0" class="m sm" text-anchor="end">exact search in time</text>
+  <text x="856.0" y="86.0" class="m sm" text-anchor="end">result changed</text>
+  <text x="24.0" y="118.0" class="b">24 empty squares</text>
+  <line x1="150.0" y1="128.0" x2="150.0" y2="220.0" class="s-axis" stroke-width="1.5"/>
+  <text x="24.0" y="147.0">500 ms</text>
+  <path d="M150.0,137.0 H387.5 Q391.5,137.0 391.5,141.0 V145.0 Q391.5,149.0 387.5,149.0 H150.0 Z" class="f-nue"/>
+  <text x="399.5" y="147.0" class="b">0.69</text>
+  <text x="580.0" y="147.0" text-anchor="end">81 %</text>
+  <text x="710.0" y="147.0" class="m" text-anchor="end">0 %</text>
+  <text x="856.0" y="147.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="169.0">1 000 ms</text>
+  <path d="M150.0,159.0 H415.5 Q419.5,159.0 419.5,163.0 V167.0 Q419.5,171.0 415.5,171.0 H150.0 Z" class="f-nue"/>
+  <text x="427.5" y="169.0" class="b">0.77</text>
+  <text x="580.0" y="169.0" text-anchor="end">83 %</text>
+  <text x="710.0" y="169.0" class="m" text-anchor="end">0 %</text>
+  <text x="856.0" y="169.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="191.0">2 000 ms</text>
+  <path d="M150.0,181.0 H408.5 Q412.5,181.0 412.5,185.0 V189.0 Q412.5,193.0 408.5,193.0 H150.0 Z" class="f-nue"/>
+  <text x="420.5" y="191.0" class="b">0.75</text>
+  <text x="580.0" y="191.0" text-anchor="end">83 %</text>
+  <text x="710.0" y="191.0" class="m" text-anchor="end">7 %</text>
+  <text x="856.0" y="191.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="213.0">5 000 ms</text>
+  <path d="M150.0,203.0 H366.5 Q370.5,203.0 370.5,207.0 V211.0 Q370.5,215.0 366.5,215.0 H150.0 Z" class="f-nue"/>
+  <text x="378.5" y="213.0" class="b">0.63</text>
+  <text x="580.0" y="213.0" text-anchor="end">86 %</text>
+  <text x="710.0" y="213.0" class="m" text-anchor="end">52 %</text>
+  <text x="856.0" y="213.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="246.0" class="b">22 empty squares</text>
+  <line x1="150.0" y1="256.0" x2="150.0" y2="348.0" class="s-axis" stroke-width="1.5"/>
+  <text x="24.0" y="275.0">500 ms</text>
+  <path d="M150.0,265.0 H349.0 Q353.0,265.0 353.0,269.0 V273.0 Q353.0,277.0 349.0,277.0 H150.0 Z" class="f-nue"/>
+  <text x="361.0" y="275.0" class="b">0.58</text>
+  <text x="580.0" y="275.0" text-anchor="end">85 %</text>
+  <text x="710.0" y="275.0" class="m" text-anchor="end">18 %</text>
+  <text x="856.0" y="275.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="297.0">1 000 ms</text>
+  <path d="M150.0,287.0 H258.0 Q262.0,287.0 262.0,291.0 V295.0 Q262.0,299.0 258.0,299.0 H150.0 Z" class="f-nue"/>
+  <text x="270.0" y="297.0" class="b">0.32</text>
+  <text x="580.0" y="297.0" text-anchor="end">89 %</text>
+  <text x="710.0" y="297.0" class="m" text-anchor="end">64 %</text>
+  <text x="856.0" y="297.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="319.0">2 000 ms</text>
+  <path d="M150.0,309.0 H181.0 Q185.0,309.0 185.0,313.0 V317.0 Q185.0,321.0 181.0,321.0 H150.0 Z" class="f-nue"/>
+  <text x="193.0" y="319.0" class="b">0.10</text>
+  <text x="580.0" y="319.0" text-anchor="end">97 %</text>
+  <text x="710.0" y="319.0" class="m" text-anchor="end">87 %</text>
+  <text x="856.0" y="319.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="341.0">5 000 ms</text>
+  <path d="M150.0,331.0 H153.0 Q157.0,331.0 157.0,335.0 V339.0 Q157.0,343.0 153.0,343.0 H150.0 Z" class="f-nue"/>
+  <text x="165.0" y="341.0" class="b">0.02</text>
+  <text x="580.0" y="341.0" text-anchor="end">99 %</text>
+  <text x="710.0" y="341.0" class="m" text-anchor="end">99 %</text>
+  <text x="856.0" y="341.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="374.0" class="b">20 empty squares</text>
+  <line x1="150.0" y1="384.0" x2="150.0" y2="476.0" class="s-axis" stroke-width="1.5"/>
+  <text x="24.0" y="403.0">500 ms</text>
+  <path d="M150.0,393.0 H251.0 Q255.0,393.0 255.0,397.0 V401.0 Q255.0,405.0 251.0,405.0 H150.0 Z" class="f-nue"/>
+  <text x="263.0" y="403.0" class="b">0.30</text>
+  <text x="580.0" y="403.0" text-anchor="end">94 %</text>
+  <text x="710.0" y="403.0" class="m" text-anchor="end">90 %</text>
+  <text x="856.0" y="403.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="425.0">1 000 ms</text>
+  <text x="158.0" y="425.0" class="m">0.00</text>
+  <text x="580.0" y="425.0" text-anchor="end">100 %</text>
+  <text x="710.0" y="425.0" class="m" text-anchor="end">99 %</text>
+  <text x="856.0" y="425.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="447.0">2 000 ms</text>
+  <text x="158.0" y="447.0" class="m">0.00</text>
+  <text x="580.0" y="447.0" text-anchor="end">100 %</text>
+  <text x="710.0" y="447.0" class="m" text-anchor="end">100 %</text>
+  <text x="856.0" y="447.0" class="m" text-anchor="end">0 %</text>
+  <text x="24.0" y="469.0">5 000 ms</text>
+  <text x="158.0" y="469.0" class="m">0.00</text>
+  <text x="580.0" y="469.0" text-anchor="end">100 %</text>
+  <text x="710.0" y="469.0" class="m" text-anchor="end">100 %</text>
+  <text x="856.0" y="469.0" class="m" text-anchor="end">0 %</text>
+</svg>

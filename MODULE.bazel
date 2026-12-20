@@ -2,8 +2,8 @@ module(name = "reversi")
 
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "rules_rust", version = "0.75.0")
-bazel_dep(name = "rules_rust_wasm_bindgen", version = "0.75.0")
+bazel_dep(name = "rules_rust", version = "0.76.0")
+bazel_dep(name = "rules_rust_wasm_bindgen", version = "0.76.0")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
@@ -24,6 +24,7 @@ crate.from_cargo(
         "//rust/mcts:Cargo.toml",
         "//rust/minimax:Cargo.toml",
         "//rust/nn:Cargo.toml",
+        "//rust/nnue:Cargo.toml",
         "//rust/zerorev:Cargo.toml",
     ],
 )

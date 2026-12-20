@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 270" width="880" height="270" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="269" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Self-play: each generation</text>
+  <text x="24.0" y="51.0" class="m">One generation is 10 000 games, then 6 000 training steps.</text>
+  <text x="709.0" y="32.0" class="sm">Start: random weights</text>
+  <rect x="693.0" y="23.0" width="10.0" height="10.0" rx="2" class="f-alt"/>
+  <text x="526.0" y="32.0" class="sm">Start: NueRev weights</text>
+  <rect x="510.0" y="23.0" width="10.0" height="10.0" rx="2" class="f-nue"/>
+  <text x="64.0" y="88.0" class="b sm">Best move found, % of positions</text>
+  <line x1="64.0" y1="218.0" x2="432.0" y2="218.0" class="s-axis" stroke-width="1.0"/>
+  <text x="56.0" y="222.0" class="m" text-anchor="end">0</text>
+  <line x1="64.0" y1="189.5" x2="432.0" y2="189.5" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="193.5" class="m" text-anchor="end">10</text>
+  <line x1="64.0" y1="161.0" x2="432.0" y2="161.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="165.0" class="m" text-anchor="end">20</text>
+  <line x1="64.0" y1="132.5" x2="432.0" y2="132.5" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="136.5" class="m" text-anchor="end">30</text>
+  <line x1="64.0" y1="104.0" x2="432.0" y2="104.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="108.0" class="m" text-anchor="end">40</text>
+  <text x="64.0" y="236.0" class="m" text-anchor="middle">1</text>
+  <text x="114.8" y="236.0" class="m" text-anchor="middle">5</text>
+  <text x="178.2" y="236.0" class="m" text-anchor="middle">10</text>
+  <text x="241.7" y="236.0" class="m" text-anchor="middle">15</text>
+  <text x="305.1" y="236.0" class="m" text-anchor="middle">20</text>
+  <text x="368.6" y="236.0" class="m" text-anchor="middle">25</text>
+  <text x="432.0" y="236.0" class="m" text-anchor="middle">30</text>
+  <text x="248.0" y="254.0" class="m sm" text-anchor="middle">generation</text>
+  <path d="M64.0,125.9 L76.7,118.6 L89.4,116.4 L102.1,113.3 L114.8,115.1 L127.4,117.0 L140.1,119.6 L152.8,122.5 L165.5,122.8 L178.2,122.0 L190.9,125.8 L203.6,117.5 L216.3,114.4 L229.0,121.1 L241.7,118.2 L254.3,118.6 L267.0,116.7 L279.7,123.7 L292.4,120.6 L305.1,118.6 L317.8,122.8 L330.5,117.6 L343.2,119.2 L355.9,118.6 L368.6,119.2 L381.2,115.6 L393.9,118.8 L406.6,115.7 L419.3,116.3 L432.0,114.5" fill="none" class="s-nue" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="432.0" cy="114.5" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <path d="M64.0,158.9 L76.7,155.7 L89.4,148.3 L102.1,144.4 L114.8,133.5 L127.4,128.3 L140.1,130.2 L152.8,121.4 L165.5,123.4 L178.2,120.6 L190.9,121.1 L203.6,111.3 L216.3,119.0 L229.0,117.1 L241.7,117.8 L254.3,121.6 L267.0,116.7 L279.7,117.2 L292.4,116.3" fill="none" class="s-alt" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="292.4" cy="116.3" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+  <text x="488.0" y="88.0" class="b sm">Self-play speed, positions/s</text>
+  <line x1="488.0" y1="218.0" x2="856.0" y2="218.0" class="s-axis" stroke-width="1.0"/>
+  <text x="480.0" y="222.0" class="m" text-anchor="end">0</text>
+  <line x1="488.0" y1="189.5" x2="856.0" y2="189.5" class="s-grid" stroke-width="1.0"/>
+  <text x="480.0" y="193.5" class="m" text-anchor="end">2000</text>
+  <line x1="488.0" y1="161.0" x2="856.0" y2="161.0" class="s-grid" stroke-width="1.0"/>
+  <text x="480.0" y="165.0" class="m" text-anchor="end">4000</text>
+  <line x1="488.0" y1="132.5" x2="856.0" y2="132.5" class="s-grid" stroke-width="1.0"/>
+  <text x="480.0" y="136.5" class="m" text-anchor="end">6000</text>
+  <line x1="488.0" y1="104.0" x2="856.0" y2="104.0" class="s-grid" stroke-width="1.0"/>
+  <text x="480.0" y="108.0" class="m" text-anchor="end">8000</text>
+  <text x="488.0" y="236.0" class="m" text-anchor="middle">1</text>
+  <text x="538.8" y="236.0" class="m" text-anchor="middle">5</text>
+  <text x="602.2" y="236.0" class="m" text-anchor="middle">10</text>
+  <text x="665.7" y="236.0" class="m" text-anchor="middle">15</text>
+  <text x="729.1" y="236.0" class="m" text-anchor="middle">20</text>
+  <text x="792.6" y="236.0" class="m" text-anchor="middle">25</text>
+  <text x="856.0" y="236.0" class="m" text-anchor="middle">30</text>
+  <text x="672.0" y="254.0" class="m sm" text-anchor="middle">generation</text>
+  <path d="M488.0,187.1 L500.7,192.2 L513.4,191.1 L526.1,191.0 L538.8,129.9 L551.4,129.2 L564.1,131.7 L576.8,130.4 L589.5,128.1 L602.2,124.4 L614.9,129.3 L627.6,126.4 L640.3,127.5 L653.0,141.8 L665.7,161.1 L678.3,159.3 L691.0,163.3 L703.7,157.3 L716.4,161.5 L729.1,164.7 L741.8,161.8 L754.5,156.3 L767.2,157.3 L779.9,161.1 L792.6,156.8 L805.2,156.3 L817.9,155.0 L830.6,156.8 L843.3,159.4 L856.0,156.3" fill="none" class="s-nue" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="856.0" cy="156.3" r="3.5" class="f-nue s-bg" stroke-width="2"/>
+  <path d="M488.0,212.5 L500.7,195.0 L513.4,185.4 L526.1,184.0 L538.8,181.5 L551.4,179.4 L564.1,174.3 L576.8,173.7 L589.5,173.4 L602.2,170.7 L614.9,170.6 L627.6,169.2 L640.3,171.5 L653.0,142.6 L665.7,141.0 L678.3,142.5 L691.0,141.2 L703.7,140.2 L716.4,138.8" fill="none" class="s-alt" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="716.4" cy="138.8" r="3.5" class="f-alt s-bg" stroke-width="2"/>
+</svg>

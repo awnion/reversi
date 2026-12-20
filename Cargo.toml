@@ -4,6 +4,7 @@ members = [
     "rust/mcts",
     "rust/minimax",
     "rust/nn",
+    "rust/nnue",
     "rust/zerorev",
 ]
 exclude = ["rust/trainer"]

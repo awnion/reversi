@@ -328,7 +328,7 @@ move is settled; at 100 ms the average search took 55–73 ms. Moves of every
 game: [100 ms](docs/results/browser-100ms.csv),
 [500 ms](docs/results/browser-500ms.csv).
 
-| Bot | 100 ms, 72 games | 100 ms, the 12 | 500 ms, 12 games |
+| Bot | 100 ms, 72 games | 100 ms, same 12 games | 500 ms, 12 games |
 |---|---:|---:|---:|
 | ZeroRev 4×32 | **24/36** (66.7 %) | 4/6 | 3/6 |
 | ZeroRev 6×48 | 21.5/36 (59.7 %) | 3.5/6 | **5/6** |

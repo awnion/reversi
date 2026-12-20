@@ -12,65 +12,56 @@ concurrency:
 
 env:
   # Nightly used for the multi-threaded WASM build (tools/build_wasm.sh).
-  REVERSI_NIGHTLY: nightly-2026-11-11
+  REVERSI_NIGHTLY: nightly-2026-12-03
 
 jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup
         with:
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
-          repository-cache: true
+          cache: host
       - run: bazel test //...
       - run: bazel build --config=clippy //rust/...
+      - uses: ./.github/actions/save-caches
 
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup
         with:
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
-          repository-cache: true
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      # The threaded WASM bots are built by cargo with a pinned nightly.
-      - run: rustup toolchain install "$REVERSI_NIGHTLY" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          cache: wasm
+          wasm: true
       # tsc needs the generated wasm-bindgen typings.
       - run: bun run build:wasm
+      - uses: ./.github/actions/save-caches
       - run: bun run lint
 
   test-unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup
         with:
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
-          repository-cache: true
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      # The threaded WASM bots are built by cargo with a pinned nightly.
-      - run: rustup toolchain install "$REVERSI_NIGHTLY" --profile minimal --component rust-src --target wasm32-unknown-unknown
-      - run: bun run test:unit
+          cache: wasm
+          wasm: true
+      - run: bun run build:wasm
+      - uses: ./.github/actions/save-caches
+      # Not `bun run test:unit`: that builds the bots again.
+      - run: bun test
 
   test-e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - uses: ./.github/actions/setup
         with:
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}
-          repository-cache: true
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      # The threaded WASM bots are built by cargo with a pinned nightly.
-      - run: rustup toolchain install "$REVERSI_NIGHTLY" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          cache: wasm
+          wasm: true
+      - run: bun run build:wasm
+      - uses: ./.github/actions/save-caches
       - run: bunx playwright install --with-deps chromium webkit
-      - run: bun run test:e2e
+      - run: bun --filter @reversi/web build
+      - run: bunx playwright test

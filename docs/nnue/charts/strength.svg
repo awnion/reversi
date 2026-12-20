@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img">
+  <style>
+    svg{--bg:#ffffff;--ink:#191919;--mut:#666666;--grid:#ebebeb;--axis:#b0b0b0;--neutral:#a3a3a3;--c1:#257de0;--c2:#f47230;--c3:#00b894;--nue:#6a4ce2;--alt:#f2a600}
+    @media (prefers-color-scheme: dark){svg{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--grid:#2b2b2b;--axis:#5c5c5c;--neutral:#6e6e6e;--c1:#338ced;--c2:#e76624;--c3:#00a888;--nue:#9887ef;--alt:#d28e05}}
+    text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12px;fill:var(--ink);font-variant-numeric:tabular-nums}
+    .t{font-size:15px;font-weight:600}.m{fill:var(--mut)}.b{font-weight:600}.sm{font-size:11px}
+    .f-bg{fill:var(--bg)}.s-bg{stroke:var(--bg)}.f-ink{fill:var(--ink)}.s-ink{stroke:var(--ink)}.f-mut{fill:var(--mut)}.s-mut{stroke:var(--mut)}.f-grid{fill:var(--grid)}.s-grid{stroke:var(--grid)}.f-axis{fill:var(--axis)}.s-axis{stroke:var(--axis)}.f-neutral{fill:var(--neutral)}.s-neutral{stroke:var(--neutral)}.f-c1{fill:var(--c1)}.s-c1{stroke:var(--c1)}.f-c2{fill:var(--c2)}.s-c2{stroke:var(--c2)}.f-c3{fill:var(--c3)}.s-c3{stroke:var(--c3)}.f-nue{fill:var(--nue)}.s-nue{stroke:var(--nue)}.f-alt{fill:var(--alt)}.s-alt{stroke:var(--alt)}
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="399" rx="10" class="f-bg s-grid"/>
+  <text x="24.0" y="32.0" class="t">Elo of NueRev against each MCTS bot</text>
+  <text x="24.0" y="51.0" class="m">100 ms for each move, 1 thread, 200 games for each point. Whiskers: 95 % interval.</text>
+  <line x1="64.0" y1="330.0" x2="650.0" y2="330.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="334.0" class="m" text-anchor="end">−200</text>
+  <line x1="64.0" y1="302.7" x2="650.0" y2="302.7" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="306.7" class="m" text-anchor="end">−100</text>
+  <line x1="64.0" y1="275.3" x2="650.0" y2="275.3" class="s-axis" stroke-width="1.5"/>
+  <text x="56.0" y="279.3" class="m" text-anchor="end">0</text>
+  <line x1="64.0" y1="248.0" x2="650.0" y2="248.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="252.0" class="m" text-anchor="end">+100</text>
+  <line x1="64.0" y1="220.7" x2="650.0" y2="220.7" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="224.7" class="m" text-anchor="end">+200</text>
+  <line x1="64.0" y1="193.3" x2="650.0" y2="193.3" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="197.3" class="m" text-anchor="end">+300</text>
+  <line x1="64.0" y1="166.0" x2="650.0" y2="166.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="170.0" class="m" text-anchor="end">+400</text>
+  <line x1="64.0" y1="138.7" x2="650.0" y2="138.7" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="142.7" class="m" text-anchor="end">+500</text>
+  <line x1="64.0" y1="111.3" x2="650.0" y2="111.3" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="115.3" class="m" text-anchor="end">+600</text>
+  <line x1="64.0" y1="84.0" x2="650.0" y2="84.0" class="s-grid" stroke-width="1.0"/>
+  <text x="56.0" y="88.0" class="m" text-anchor="end">+700</text>
+  <text x="70.0" y="290.3" class="m sm">0 = equal strength</text>
+  <text x="124.0" y="350.0" class="b" text-anchor="middle">v0</text>
+  <text x="124.0" y="366.0" class="m sm" text-anchor="middle">first engine</text>
+  <text x="217.2" y="350.0" class="b" text-anchor="middle">v1</text>
+  <text x="217.2" y="366.0" class="m sm" text-anchor="middle">fast evaluation</text>
+  <text x="310.4" y="350.0" class="b" text-anchor="middle">v2</text>
+  <text x="310.4" y="366.0" class="m sm" text-anchor="middle">Multi-ProbCut</text>
+  <text x="403.6" y="350.0" class="b" text-anchor="middle">v3</text>
+  <text x="403.6" y="366.0" class="m sm" text-anchor="middle">pattern network</text>
+  <text x="496.8" y="350.0" class="b" text-anchor="middle">v3.1</text>
+  <text x="496.8" y="366.0" class="m sm" text-anchor="middle">second network</text>
+  <text x="590.0" y="350.0" class="b" text-anchor="middle">v4</text>
+  <text x="590.0" y="366.0" class="m sm" text-anchor="middle">PNN2 network</text>
+  <line x1="117.0" y1="242.7" x2="117.0" y2="264.9" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="114.0" y1="242.7" x2="120.0" y2="242.7" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="114.0" y1="264.9" x2="120.0" y2="264.9" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="210.2" y1="211.2" x2="210.2" y2="237.2" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="207.2" y1="211.2" x2="213.2" y2="211.2" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="207.2" y1="237.2" x2="213.2" y2="237.2" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="303.4" y1="189.2" x2="303.4" y2="217.9" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="300.4" y1="189.2" x2="306.4" y2="189.2" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="300.4" y1="217.9" x2="306.4" y2="217.9" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="396.6" y1="145.7" x2="396.6" y2="188.7" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="393.6" y1="145.7" x2="399.6" y2="145.7" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="393.6" y1="188.7" x2="399.6" y2="188.7" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="489.8" y1="163.9" x2="489.8" y2="200.9" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="486.8" y1="163.9" x2="492.8" y2="163.9" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="486.8" y1="200.9" x2="492.8" y2="200.9" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="583.0" y1="128.7" x2="583.0" y2="176.7" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="580.0" y1="128.7" x2="586.0" y2="128.7" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <line x1="580.0" y1="176.7" x2="586.0" y2="176.7" class="s-c1" stroke-width="1.5" opacity="0.55"/>
+  <path d="M117.0,254.1 L210.2,225.0 L303.4,204.9 L396.6,171.0 L489.8,185.1 L583.0,157.7" fill="none" class="s-c1" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="117.0" cy="254.1" r="4.5" class="f-c1 s-bg" stroke-width="2"/>
+  <circle cx="210.2" cy="225.0" r="4.5" class="f-c1 s-bg" stroke-width="2"/>
+  <circle cx="303.4" cy="204.9" r="4.5" class="f-c1 s-bg" stroke-width="2"/>
+  <circle cx="396.6" cy="171.0" r="4.5" class="f-c1 s-bg" stroke-width="2"/>
+  <circle cx="489.8" cy="185.1" r="4.5" class="f-c1 s-bg" stroke-width="2"/>
+  <circle cx="583.0" cy="157.7" r="4.5" class="f-c1 s-bg" stroke-width="2"/>
+  <line x1="124.0" y1="249.1" x2="124.0" y2="271.5" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="121.0" y1="249.1" x2="127.0" y2="249.1" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="121.0" y1="271.5" x2="127.0" y2="271.5" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="217.2" y1="227.2" x2="217.2" y2="249.8" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="214.2" y1="227.2" x2="220.2" y2="227.2" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="214.2" y1="249.8" x2="220.2" y2="249.8" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="310.4" y1="190.2" x2="310.4" y2="219.9" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="307.4" y1="190.2" x2="313.4" y2="190.2" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="307.4" y1="219.9" x2="313.4" y2="219.9" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="403.6" y1="156.0" x2="403.6" y2="196.6" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="400.6" y1="156.0" x2="406.6" y2="156.0" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="400.6" y1="196.6" x2="406.6" y2="196.6" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="496.8" y1="166.8" x2="496.8" y2="202.5" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="493.8" y1="166.8" x2="499.8" y2="166.8" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="493.8" y1="202.5" x2="499.8" y2="202.5" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="590.0" y1="109.5" x2="590.0" y2="165.7" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="587.0" y1="109.5" x2="593.0" y2="109.5" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <line x1="587.0" y1="165.7" x2="593.0" y2="165.7" class="s-c2" stroke-width="1.5" opacity="0.55"/>
+  <path d="M124.0,260.5 L217.2,239.0 L310.4,206.5 L403.6,179.6 L496.8,187.1 L590.0,144.7" fill="none" class="s-c2" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="124.0" cy="260.5" r="4.5" class="f-c2 s-bg" stroke-width="2"/>
+  <circle cx="217.2" cy="239.0" r="4.5" class="f-c2 s-bg" stroke-width="2"/>
+  <circle cx="310.4" cy="206.5" r="4.5" class="f-c2 s-bg" stroke-width="2"/>
+  <circle cx="403.6" cy="179.6" r="4.5" class="f-c2 s-bg" stroke-width="2"/>
+  <circle cx="496.8" cy="187.1" r="4.5" class="f-c2 s-bg" stroke-width="2"/>
+  <circle cx="590.0" cy="144.7" r="4.5" class="f-c2 s-bg" stroke-width="2"/>
+  <line x1="131.0" y1="300.0" x2="131.0" y2="322.0" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="128.0" y1="300.0" x2="134.0" y2="300.0" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="128.0" y1="322.0" x2="134.0" y2="322.0" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="224.2" y1="274.3" x2="224.2" y2="294.7" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="221.2" y1="274.3" x2="227.2" y2="274.3" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="221.2" y1="294.7" x2="227.2" y2="294.7" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="317.4" y1="240.7" x2="317.4" y2="259.9" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="314.4" y1="240.7" x2="320.4" y2="240.7" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="314.4" y1="259.9" x2="320.4" y2="259.9" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="410.6" y1="222.0" x2="410.6" y2="244.8" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="407.6" y1="222.0" x2="413.6" y2="222.0" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="407.6" y1="244.8" x2="413.6" y2="244.8" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="503.8" y1="219.9" x2="503.8" y2="242.3" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="500.8" y1="219.9" x2="506.8" y2="219.9" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="500.8" y1="242.3" x2="506.8" y2="242.3" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="597.0" y1="207.3" x2="597.0" y2="233.4" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="594.0" y1="207.3" x2="600.0" y2="207.3" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <line x1="594.0" y1="233.4" x2="600.0" y2="233.4" class="s-c3" stroke-width="1.5" opacity="0.55"/>
+  <path d="M131.0,310.6 L224.2,284.4 L317.4,250.6 L410.6,234.0 L503.8,231.7 L597.0,221.2" fill="none" class="s-c3" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="131.0" cy="310.6" r="4.5" class="f-c3 s-bg" stroke-width="2"/>
+  <circle cx="224.2" cy="284.4" r="4.5" class="f-c3 s-bg" stroke-width="2"/>
+  <circle cx="317.4" cy="250.6" r="4.5" class="f-c3 s-bg" stroke-width="2"/>
+  <circle cx="410.6" cy="234.0" r="4.5" class="f-c3 s-bg" stroke-width="2"/>
+  <circle cx="503.8" cy="231.7" r="4.5" class="f-c3 s-bg" stroke-width="2"/>
+  <circle cx="597.0" cy="221.2" r="4.5" class="f-c3 s-bg" stroke-width="2"/>
+  <text x="105.0" y="253.8" class="m" text-anchor="end">+78</text>
+  <text x="112.0" y="268.8" class="m" text-anchor="end">+54</text>
+  <text x="119.0" y="314.6" class="m" text-anchor="end">−129</text>
+  <line x1="591.0" y1="157.7" x2="664.0" y2="168.2" class="s-c1" stroke-width="1.0" opacity="0.6"/>
+  <rect x="668.0" y="163.2" width="10.0" height="10.0" rx="2" class="f-c1"/>
+  <text x="684.0" y="166.2" class="b">ZeroRev 4×32</text>
+  <text x="684.0" y="181.2" class="m sm">+430 Elo, 92 % of points</text>
+  <line x1="598.0" y1="144.7" x2="664.0" y2="134.2" class="s-c2" stroke-width="1.0" opacity="0.6"/>
+  <rect x="668.0" y="129.2" width="10.0" height="10.0" rx="2" class="f-c2"/>
+  <text x="684.0" y="132.2" class="b">ZeroRev 6×48</text>
+  <text x="684.0" y="147.2" class="m sm">+478 Elo, 94 % of points</text>
+  <line x1="605.0" y1="221.2" x2="664.0" y2="221.2" class="s-c3" stroke-width="1.0" opacity="0.6"/>
+  <rect x="668.0" y="216.2" width="10.0" height="10.0" rx="2" class="f-c3"/>
+  <text x="684.0" y="219.2" class="b">NueRev with MCTS</text>
+  <text x="684.0" y="234.2" class="m sm">+198 Elo, 76 % of points</text>
+</svg>

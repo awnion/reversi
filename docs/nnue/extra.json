@@ -1,0 +1,60 @@
+{
+  "browser_games": [
+    {"version": "v1", "opponent": "ZeroRev 4×32", "colour": "black", "own": 27, "opp": 37},
+    {"version": "v1", "opponent": "ZeroRev 4×32", "colour": "white", "own": 31, "opp": 33},
+    {"version": "v3", "opponent": "ZeroRev 4×32", "colour": "black", "own": 43, "opp": 21},
+    {"version": "v3", "opponent": "ZeroRev 4×32", "colour": "white", "own": 35, "opp": 29},
+    {"version": "v3", "opponent": "ZeroRev 6×48", "colour": "black", "own": 32, "opp": 32},
+    {"version": "v3", "opponent": "ZeroRev 6×48", "colour": "white", "own": 35, "opp": 29}
+  ],
+  "bench": [
+    {"name": "Search to depth 8", "short": "Depth-8 search", "unit": "s", "v0": 4.53, "v1": 0.40, "v2": 0.203},
+    {"name": "Exact solution, 14 empty squares", "short": "Exact solver", "unit": "s", "v0": 7.65, "v1": 0.33, "v2": 0.165}
+  ],
+  "evals": [
+    {"name": "NueRev, 128 squares", "family": "nnue", "mse": 0.3919, "ns": 928},
+    {"name": "Pattern w48", "family": "nnue", "mse": 0.3303, "ns": 373},
+    {"name": "Pattern w64", "family": "nnue", "mse": 0.3272, "ns": 1475},
+    {"name": "Pattern w48 v2, in the browser", "family": "nnue", "mse": 0.3260, "ns": 373},
+    {"name": "Int8Rev, ResNet 4×32", "family": "resnet", "mse": 0.3648, "ns": 200000, "approx": true},
+    {"name": "ZeroRev 6×48, the teacher", "family": "teacher", "mse": 0.3316, "ns": 300000, "approx": true}
+  ],
+  "exact": [
+    {"name": "v3.1 network", "family": "v3.1", "wld": 91.98, "ns": 339},
+    {"name": "Fine-tune, 6M positions, search share 0.25", "family": "PNN1", "wld": 91.86, "ns": 306},
+    {"name": "Fine-tune, 6M positions, search share 0.50", "family": "PNN1", "wld": 91.94, "ns": 305},
+    {"name": "Fine-tune, 6M positions, search share 0.65", "family": "PNN1", "wld": 92.05, "ns": 308},
+    {"name": "Fine-tune, 6M positions, search share 0.75, cross-entropy", "family": "PNN1", "wld": 92.25, "ns": 305},
+    {"name": "Fine-tune, 6M positions, search share 0.65, cross-entropy", "family": "PNN1", "wld": 92.35, "ns": 312},
+    {"name": "Width 32, 6M positions", "family": "PNN1", "wld": 91.76, "ns": 304},
+    {"name": "Fine-tune, 10M positions, search share 0.15", "family": "PNN1", "wld": 92.18, "ns": 309},
+    {"name": "Fine-tune, 10M positions, game result only", "family": "PNN1", "wld": 92.02, "ns": 318},
+    {"name": "Fine-tune, 10M positions, search share 0.25, cross-entropy", "family": "PNN1", "wld": 92.15, "ns": 308},
+    {"name": "Random start, 24M MCTS positions", "family": "PNN1", "wld": 91.89, "ns": 285},
+    {"name": "Disc-difference target, 8 heads", "family": "PNN1", "wld": 92.32, "ns": 461},
+    {"name": "Disc-difference target, 30 heads", "family": "PNN1", "wld": 92.35, "ns": 447},
+    {"name": "Soft win/loss target, 30 heads", "family": "PNN1", "wld": 92.33, "ns": 299},
+    {"name": "Random start, 39M positions", "family": "PNN1", "wld": 92.15, "ns": 371},
+    {"name": "46 patterns, width 48", "family": "PNN2", "wld": 92.94, "ns": 476},
+    {"name": "50 patterns, width 48", "family": "PNN2", "wld": 93.14, "ns": 445},
+    {"name": "50 patterns, width 48, soft target", "family": "PNN2", "wld": 93.11, "ns": 444},
+    {"name": "50 patterns, width 64", "family": "PNN2", "wld": 93.05, "ns": 557},
+    {"name": "50 patterns, width 64, second layer 64", "family": "PNN2", "wld": 92.87, "ns": 525},
+    {"name": "50 patterns, width 96", "family": "PNN2", "wld": 92.96, "ns": 557},
+    {"name": "50 patterns, width 64, 12 heads", "family": "PNN2", "wld": 92.99, "ns": 492},
+    {"name": "50 patterns, width 64, soft target", "family": "PNN2", "wld": 93.18, "ns": 492},
+    {"name": "Pairwise, width 64", "family": "PNN2", "wld": 93.21, "ns": 406},
+    {"name": "Pairwise, width 96", "family": "PNN2", "wld": 93.14, "ns": 541},
+    {"name": "Pairwise, width 128", "family": "PNN2", "wld": 93.14, "ns": 571},
+    {"name": "Pairwise, width 64, 80 000 steps", "family": "PNN2", "wld": 93.0, "ns": 379},
+    {"name": "Pairwise, width 64, second layer 64", "family": "PNN2", "wld": 93.1, "ns": 442},
+    {"name": "Pairwise, width 48", "family": "PNN2", "wld": 93.14, "ns": 342},
+    {"name": "Pairwise, width 64, 85 % alpha-beta data", "family": "PNN2", "wld": 93.02, "ns": 393},
+    {"name": "Pairwise, width 64, weight decay × 2", "family": "PNN2", "wld": 93.15, "ns": 403},
+    {"name": "Pairwise, width 48, weight decay × 2", "family": "PNN2", "wld": 93.16, "ns": 351},
+    {"name": "Pairwise, width 48, 100 000 steps", "family": "PNN2", "wld": 93.03, "ns": 378},
+    {"name": "Pairwise, width 48, second layer 64", "family": "PNN2", "wld": 93.12, "ns": 426},
+    {"name": "Pairwise, width 48, search share 0.35, weight decay × 2", "family": "PNN2", "wld": 92.97, "ns": 390},
+    {"name": "Pairwise, width 48, squared-error loss", "family": "PNN2", "wld": 93.02, "ns": 371}
+  ]
+}

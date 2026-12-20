@@ -4,6 +4,8 @@ export interface MoveEval {
   position: Position;
   score: number;
   depth: number;
+  /** The score is the final disc difference with best play. */
+  solved?: boolean;
 }
 
 export interface PositionAnalysis {
