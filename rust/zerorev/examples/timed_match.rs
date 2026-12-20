@@ -251,16 +251,21 @@ fn main() {
     let ms_a = opt("--ms-a", ms);
     let ms_b = opt("--ms-b", ms);
     let threads = opt("--threads", 1.) as usize;
+    let default_tt_mb = if threads > 1 { 64. } else { 16. };
+    let tt_mb = opt("--tt-mb", default_tt_mb) as usize;
     let pairs = opt("--pairs", 50.) as usize;
     let parallel = opt("--parallel", 8.) as usize;
     let plies = opt("--plies", 8.) as u32;
     let seed = opt("--seed", 0.) as u64;
-    assert!(threads > 0 && pairs > 0 && parallel > 0, "--threads, --pairs, --parallel: at least 1");
+    assert!(
+        threads > 0 && pairs > 0 && parallel > 0 && tt_mb > 0,
+        "--threads, --pairs, --parallel, --tt-mb: at least 1"
+    );
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let names: Vec<&String> = names.into_iter().filter(|a| a.parse::<f64>().is_err()).collect();
     let [a, b] = names[..] else {
         eprintln!(
-            "usage: timed_match <a> <b> [--ms 100] [--ms-a MS] [--ms-b MS] [--threads 1] [--pairs 50] ..."
+            "usage: timed_match <a> <b> [--ms 100] [--ms-a MS] [--ms-b MS] [--tt-mb MB] [--threads 1] [--pairs 50] ..."
         );
         std::process::exit(2);
     };
@@ -273,7 +278,6 @@ fn main() {
         let workers: Vec<_> = (0..parallel.max(1))
             .map(|_| {
                 scope.spawn(|| {
-                    let tt_mb = if threads > 1 { 64 } else { 16 };
                     let tts = [Tt::new(tt_mb), Tt::new(tt_mb)];
                     let mut p0 = players[0].spawn_proc(tt_mb);
                     let mut p1 = players[1].spawn_proc(tt_mb);
@@ -359,7 +363,7 @@ fn main() {
     let (tb, db, nb, npsb) = per(&stats[1]);
     if (ms_a - ms_b).abs() > 1e-6 {
         println!(
-            "{{\"a\":\"{a}\",\"b\":\"{b}\",\"ms_a\":{ms_a},\"ms_b\":{ms_b},\"threads\":{threads},\"games\":{},\"score\":{:.4},\"elo\":{:.1},\"elo_lo\":{:.1},\"elo_hi\":{:.1},\"a_ms\":{ta:.1},\"a_depth\":{da:.2},\"a_nodes\":{na:.0},\"a_nps\":{npsa:.0},\"b_ms\":{tb:.1},\"b_depth\":{db:.2},\"b_nodes\":{nb:.0},\"b_nps\":{npsb:.0},\"wall_s\":{wall_s:.1}}}",
+            "{{\"a\":\"{a}\",\"b\":\"{b}\",\"ms_a\":{ms_a},\"ms_b\":{ms_b},\"tt_mb\":{tt_mb},\"threads\":{threads},\"games\":{},\"score\":{:.4},\"elo\":{:.1},\"elo_lo\":{:.1},\"elo_hi\":{:.1},\"a_ms\":{ta:.1},\"a_depth\":{da:.2},\"a_nodes\":{na:.0},\"a_nps\":{npsa:.0},\"b_ms\":{tb:.1},\"b_depth\":{db:.2},\"b_nodes\":{nb:.0},\"b_nps\":{npsb:.0},\"wall_s\":{wall_s:.1}}}",
             2. * n,
             mean,
             elo(mean),
@@ -368,7 +372,7 @@ fn main() {
         );
     } else {
         println!(
-            "{{\"a\":\"{a}\",\"b\":\"{b}\",\"ms\":{ms_a},\"threads\":{threads},\"games\":{},\"score\":{:.4},\"elo\":{:.1},\"elo_lo\":{:.1},\"elo_hi\":{:.1},\"a_ms\":{ta:.1},\"a_depth\":{da:.2},\"a_nodes\":{na:.0},\"a_nps\":{npsa:.0},\"b_ms\":{tb:.1},\"b_depth\":{db:.2},\"b_nodes\":{nb:.0},\"b_nps\":{npsb:.0},\"wall_s\":{wall_s:.1}}}",
+            "{{\"a\":\"{a}\",\"b\":\"{b}\",\"ms\":{ms_a},\"tt_mb\":{tt_mb},\"threads\":{threads},\"games\":{},\"score\":{:.4},\"elo\":{:.1},\"elo_lo\":{:.1},\"elo_hi\":{:.1},\"a_ms\":{ta:.1},\"a_depth\":{da:.2},\"a_nodes\":{na:.0},\"a_nps\":{npsa:.0},\"b_ms\":{tb:.1},\"b_depth\":{db:.2},\"b_nodes\":{nb:.0},\"b_nps\":{npsb:.0},\"wall_s\":{wall_s:.1}}}",
             2. * n,
             mean,
             elo(mean),

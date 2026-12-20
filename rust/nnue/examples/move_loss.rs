@@ -45,6 +45,7 @@ use reversi_nnue::board::play;
 use reversi_nnue::search::WIN;
 use reversi_nnue::search::search_depth;
 use reversi_nnue::search::search_nodes;
+use reversi_nnue::search::search_nodes_with_checkpoint;
 use reversi_nnue::search::search_position;
 use reversi_nnue::search::solve_exact_diff;
 
@@ -368,10 +369,7 @@ fn cmd_gen_deep(args: &[String]) {
                         mv &= mv - 1;
                         let f = flips(me, opp, sq);
                         let (nme, nopp) = play(me, opp, sq, f);
-                        let (val, wld) = if nme == 0 {
-                            let d = f64::from(nopp.count_ones() as i32);
-                            (d, 1)
-                        } else {
+                        let (val, wld) = if moves(nme, nopp) != 0 {
                             let r = if ref_depth > 0 {
                                 search_depth(net, &tt, nme, nopp, ref_depth)
                             } else {
@@ -381,6 +379,19 @@ fn cmd_gen_deep(args: &[String]) {
                             let v = score_to_est_discs(sc);
                             let ex = r.exact || sc.abs() >= WIN;
                             (v, est_wld(v, ex))
+                        } else if moves(nopp, nme) != 0 {
+                            let r = if ref_depth > 0 {
+                                search_depth(net, &tt, nopp, nme, ref_depth)
+                            } else {
+                                search_nodes(net, &tt, nopp, nme, ref_nodes)
+                            };
+                            let sc = r.score;
+                            let v = score_to_est_discs(sc);
+                            let ex = r.exact || sc.abs() >= WIN;
+                            (v, est_wld(v, ex))
+                        } else {
+                            let d = f64::from(nopp.count_ones() as i32 - nme.count_ones() as i32);
+                            (d, d.signum() as i32)
                         };
                         ref_moves.push(RefMove { mv: sq, val, wld });
                     }
@@ -689,10 +700,429 @@ fn cmd_relabel(args: &[String]) {
     }
 }
 
+fn flip_v(x: u64) -> u64 {
+    x.swap_bytes()
+}
+
+fn transpose_bb(mut x: u64) -> u64 {
+    let mut t = (x ^ (x >> 7)) & 0x00AA_00AA_00AA_00AA;
+    x ^= t ^ (t << 7);
+    t = (x ^ (x >> 14)) & 0x0000_CCCC_0000_CCCC;
+    x ^= t ^ (t << 14);
+    t = (x ^ (x >> 28)) & 0x0000_0000_F0F0_F0F0;
+    x ^ t ^ (t << 28)
+}
+
+fn rot90_bb(x: u64) -> u64 {
+    flip_v(transpose_bb(x))
+}
+
+/// Canonical `(me, opp)` under all 8 dihedral symmetries of the 8×8 board.
+fn d4_canonical(me: u64, opp: u64) -> (u64, u64) {
+    let mut best = (me, opp);
+    for tr in [false, true] {
+        let (mut a, mut b) = if tr { (transpose_bb(me), transpose_bb(opp)) } else { (me, opp) };
+        for _ in 0..4 {
+            if (a, b) < best {
+                best = (a, b);
+            }
+            a = rot90_bb(a);
+            b = rot90_bb(b);
+        }
+    }
+    best
+}
+
+fn write_records(path: &std::path::Path, recs: &[[u8; 20]]) {
+    let mut w = BufWriter::new(File::create(path).expect("create bin"));
+    for r in recs {
+        w.write_all(r).unwrap();
+    }
+    w.flush().unwrap();
+}
+
+/// One labelling pass that produces three aligned label sets on identical
+/// D4-deduplicated positions split 95/5 by canonical hash:
+/// - `s8`: original shallow label from the input selfplay shards
+/// - `s15`: free mid-search checkpoint when nodes first pass `--ckpt-nodes`
+/// - `s17`: full `--nodes` label (with exact-solved `<= 18` kept intact)
+fn cmd_relabel_triple(args: &[String]) {
+    let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1));
+    let weights = &args[0];
+    let in_spec = get("--in").expect("--in shard0.bin,shard1.bin,...");
+    let out_dir = std::path::PathBuf::from(get("--out-dir").expect("--out-dir <dir>"));
+    let count: usize = get("--count").and_then(|s| s.parse().ok()).unwrap_or(570_000);
+    let ckpt_nodes: u64 = get("--ckpt-nodes").and_then(|s| s.parse().ok()).unwrap_or(350_000);
+    let max_nodes: u64 = get("--nodes").and_then(|s| s.parse().ok()).unwrap_or(1_400_000);
+    let tt_mb: usize = get("--tt-mb").and_then(|s| s.parse().ok()).unwrap_or(64);
+    let threads: usize = get("--threads").and_then(|s| s.parse().ok()).unwrap_or(40);
+    let seed: u64 = get("--seed").and_then(|s| s.parse().ok()).unwrap_or(2026);
+    let keep_exact_empties: u32 =
+        get("--keep-exact-empties").and_then(|s| s.parse().ok()).unwrap_or(18);
+
+    std::fs::create_dir_all(&out_dir).expect("create out-dir");
+    let net = Nnue::load(&std::fs::read(weights).expect("read weights")).unwrap();
+
+    // Load all input shards into one contiguous buffer.
+    let mut all_buf = Vec::new();
+    for p in in_spec.split(',') {
+        let p = p.trim();
+        if p.is_empty() {
+            continue;
+        }
+        File::open(p)
+            .unwrap_or_else(|e| panic!("open {p}: {e}"))
+            .read_to_end(&mut all_buf)
+            .unwrap();
+    }
+    assert_eq!(all_buf.len() % 20, 0, "inputs must be 20-byte selfplay records");
+    let total_recs = all_buf.len() / 20;
+    eprintln!("Loaded {total_recs} source records; sampling {count} D4-unique positions...");
+
+    let mut seen: HashSet<(u64, u64)> = HashSet::with_capacity(count);
+    let mut selected: Vec<([u8; 20], bool)> = Vec::with_capacity(count);
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
+    let mut tries = 0usize;
+    let max_tries = total_recs.saturating_mul(4);
+    while selected.len() < count && tries < max_tries {
+        tries += 1;
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let idx = (state as usize) % total_recs;
+        let rec: [u8; 20] = all_buf[idx * 20..(idx + 1) * 20].try_into().unwrap();
+        let me = u64::from_le_bytes(rec[0..8].try_into().unwrap());
+        let opp = u64::from_le_bytes(rec[8..16].try_into().unwrap());
+        if moves(me, opp) == 0 {
+            continue;
+        }
+        let canon = d4_canonical(me, opp);
+        if !seen.insert(canon) {
+            continue;
+        }
+        let is_holdout = hash(canon.0, canon.1).is_multiple_of(20);
+        selected.push((rec, is_holdout));
+    }
+    drop(seen);
+    drop(all_buf);
+
+    let n_total = selected.len();
+    let n_holdout = selected.iter().filter(|x| x.1).count();
+    let n_train = n_total - n_holdout;
+    let mut ph_bins = [0usize; 4]; // [45..60, 30..44, 19..29, 0..18]
+    for &(rec, _) in &selected {
+        let me = u64::from_le_bytes(rec[0..8].try_into().unwrap());
+        let opp = u64::from_le_bytes(rec[8..16].try_into().unwrap());
+        let emp = (!(me | opp)).count_ones();
+        let b = if emp >= 45 {
+            0
+        } else if emp >= 30 {
+            1
+        } else if emp >= 19 {
+            2
+        } else {
+            3
+        };
+        ph_bins[b] += 1;
+    }
+    eprintln!(
+        "Selected {n_total} D4-unique positions (train={n_train}, holdout={n_holdout}, emp[45+={},30-44={},19-29={},<=18={}]); relabelling on {threads} threads (ckpt={ckpt_nodes}, max={max_nodes}, tt={tt_mb}MB)...",
+        ph_bins[0], ph_bins[1], ph_bins[2], ph_bins[3]
+    );
+
+    let t0 = Instant::now();
+    let next = AtomicUsize::new(0);
+    let done = AtomicUsize::new(0);
+    let kept_exact = AtomicUsize::new(0);
+    let searched = AtomicUsize::new(0);
+    let sum_d15 = AtomicUsize::new(0);
+    let sum_d17 = AtomicUsize::new(0);
+    let sum_n15 = Mutex::new(0u64);
+    let sum_n17 = Mutex::new(0u64);
+    // Store `(index, is_holdout, rec_s8, rec_s15, rec_s17)`.
+    let out_all: Mutex<Vec<(usize, bool, [u8; 20], [u8; 20], [u8; 20])>> =
+        Mutex::new(Vec::with_capacity(n_total));
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads.max(1) {
+            let (
+                net,
+                selected,
+                next,
+                done,
+                kept_exact,
+                searched,
+                sum_d15,
+                sum_d17,
+                sum_n15,
+                sum_n17,
+                out_all,
+            ) = (
+                &net,
+                &selected,
+                &next,
+                &done,
+                &kept_exact,
+                &searched,
+                &sum_d15,
+                &sum_d17,
+                &sum_n15,
+                &sum_n17,
+                &out_all,
+            );
+            scope.spawn(move || {
+                let tt = Tt::new(tt_mb);
+                let mut ln15 = 0u64;
+                let mut ln17 = 0u64;
+                let mut local = Vec::new();
+                loop {
+                    let i = next.fetch_add(1, Relaxed);
+                    if i >= selected.len() {
+                        break;
+                    }
+                    let (rec8, is_holdout) = selected[i];
+                    let me = u64::from_le_bytes(rec8[0..8].try_into().unwrap());
+                    let opp = u64::from_le_bytes(rec8[8..16].try_into().unwrap());
+                    let old_score = i16::from_le_bytes(rec8[16..18].try_into().unwrap());
+                    let emp = (!(me | opp)).count_ones();
+                    let (mut rec15, mut rec17) = (rec8, rec8);
+                    if emp <= keep_exact_empties && i32::from(old_score).abs() >= WIN {
+                        kept_exact.fetch_add(1, Relaxed);
+                    } else {
+                        tt.clear();
+                        let (r15, r17) =
+                            search_nodes_with_checkpoint(net, &tt, me, opp, ckpt_nodes, max_nodes);
+                        let sc15 = r15.score.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+                        let mv15 = r15.best.map_or(64u8, |m| m as u8);
+                        rec15[16..18].copy_from_slice(&sc15.to_le_bytes());
+                        rec15[19] = mv15;
+
+                        let sc17 = r17.score.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+                        let mv17 = r17.best.map_or(64u8, |m| m as u8);
+                        rec17[16..18].copy_from_slice(&sc17.to_le_bytes());
+                        rec17[19] = mv17;
+
+                        ln15 += r15.nodes;
+                        ln17 += r17.nodes;
+                        searched.fetch_add(1, Relaxed);
+                        sum_d15.fetch_add(r15.depth.max(0) as usize, Relaxed);
+                        sum_d17.fetch_add(r17.depth.max(0) as usize, Relaxed);
+                    }
+                    local.push((i, is_holdout, rec8, rec15, rec17));
+                    let c = done.fetch_add(1, Relaxed) + 1;
+                    if c.is_multiple_of(10_000) || c == selected.len() {
+                        let dt = t0.elapsed().as_secs_f64();
+                        eprintln!(
+                            "  relabel-triple {c}/{n_total} ({:.1}%, {:.1} pos/s, {:.1}s elapsed)",
+                            100.0 * c as f64 / n_total as f64,
+                            c as f64 / dt.max(1e-6),
+                            dt
+                        );
+                    }
+                }
+                *sum_n15.lock().unwrap() += ln15;
+                *sum_n17.lock().unwrap() += ln17;
+                out_all.lock().unwrap().extend(local);
+            });
+        }
+    });
+
+    let mut rows = out_all.into_inner().unwrap();
+    rows.sort_by_key(|x| x.0);
+    let mut tr8 = Vec::with_capacity(n_train);
+    let mut tr15 = Vec::with_capacity(n_train);
+    let mut tr17 = Vec::with_capacity(n_train);
+    let mut ho8 = Vec::with_capacity(n_holdout);
+    let mut ho15 = Vec::with_capacity(n_holdout);
+    let mut ho17 = Vec::with_capacity(n_holdout);
+    for (_, is_ho, r8, r15, r17) in rows {
+        if is_ho {
+            ho8.push(r8);
+            ho15.push(r15);
+            ho17.push(r17);
+        } else {
+            tr8.push(r8);
+            tr15.push(r15);
+            tr17.push(r17);
+        }
+    }
+    write_records(&out_dir.join("train_s8.bin"), &tr8);
+    write_records(&out_dir.join("train_s15.bin"), &tr15);
+    write_records(&out_dir.join("train_s17.bin"), &tr17);
+    write_records(&out_dir.join("holdout_s8.bin"), &ho8);
+    write_records(&out_dir.join("holdout_s15.bin"), &ho15);
+    write_records(&out_dir.join("holdout_s17.bin"), &ho17);
+
+    let wall_s = t0.elapsed().as_secs_f64();
+    let ns = searched.load(Relaxed);
+    let nk = kept_exact.load(Relaxed);
+    let d15 = if ns > 0 { sum_d15.load(Relaxed) as f64 / ns as f64 } else { 0.0 };
+    let d17 = if ns > 0 { sum_d17.load(Relaxed) as f64 / ns as f64 } else { 0.0 };
+    let n15 = if ns > 0 { *sum_n15.lock().unwrap() as f64 / ns as f64 } else { 0.0 };
+    let n17 = if ns > 0 { *sum_n17.lock().unwrap() as f64 / ns as f64 } else { 0.0 };
+    println!(
+        "{{\"total\":{n_total},\"train\":{n_train},\"holdout\":{n_holdout},\"searched\":{ns},\"kept_exact\":{nk},\"tt_mb\":{tt_mb},\"ckpt_nodes\":{ckpt_nodes},\"max_nodes\":{max_nodes},\"s15_avg_depth\":{d15:.2},\"s15_avg_nodes\":{n15:.0},\"s17_avg_depth\":{d17:.2},\"s17_avg_nodes\":{n17:.0},\"wall_s\":{wall_s:.1},\"pos_per_s\":{:.2}}}",
+        n_total as f64 / wall_s.max(1e-6)
+    );
+}
+
+/// Evaluate a student (or champion baseline) against `holdout_s17.bin`:
+/// 1) Static quantized value error (MSE, MAE, WLD%) against 1.4M-node labels
+///    over ALL holdout positions (and non-exact subset).
+/// 2) At `--ms 2000 --tt-mb 64`: move agreement % with the teacher's logged
+///    best move and mean value loss in the teacher's `1.4M`-node evaluation on
+///    `--move-count` non-exact holdout positions.
+fn cmd_eval_distill(args: &[String]) {
+    let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1));
+    let student_path = &args[0];
+    let holdout_path = get("--holdout").expect("--holdout holdout_s17.bin");
+    let teacher_path = get("--teacher").expect("--teacher champion.bin");
+    let ms: f64 = get("--ms").and_then(|s| s.parse().ok()).unwrap_or(2000.0);
+    let tt_mb: usize = get("--tt-mb").and_then(|s| s.parse().ok()).unwrap_or(64);
+    let parallel: usize = get("--parallel").and_then(|s| s.parse().ok()).unwrap_or(20);
+    let move_count: usize = get("--move-count").and_then(|s| s.parse().ok()).unwrap_or(400);
+    let teacher_nodes: u64 =
+        get("--teacher-nodes").and_then(|s| s.parse().ok()).unwrap_or(1_400_000);
+    let seed: u64 = get("--seed").and_then(|s| s.parse().ok()).unwrap_or(77);
+
+    let student = Nnue::load(&std::fs::read(student_path).expect("read student")).unwrap();
+    let teacher = Nnue::load(&std::fs::read(teacher_path).expect("read teacher")).unwrap();
+
+    let mut buf = Vec::new();
+    File::open(holdout_path).expect("open holdout").read_to_end(&mut buf).unwrap();
+    assert_eq!(buf.len() % 20, 0);
+    let n_ho = buf.len() / 20;
+
+    // 1. Static value error on ALL holdout positions (parallel).
+    let mut recs: Vec<(u64, u64, i32, u8)> = Vec::with_capacity(n_ho);
+    for i in 0..n_ho {
+        let r = &buf[i * 20..(i + 1) * 20];
+        let me = u64::from_le_bytes(r[0..8].try_into().unwrap());
+        let opp = u64::from_le_bytes(r[8..16].try_into().unwrap());
+        let sc = i32::from(i16::from_le_bytes(r[16..18].try_into().unwrap()));
+        let mv = r[19];
+        recs.push((me, opp, sc, mv));
+    }
+
+    let mut stack = student.new_stack(2);
+    let (mut mse_all, mut mae_all, mut n_all) = (0.0f64, 0.0f64, 0usize);
+    let (mut mse_mid, mut mae_mid, mut n_mid) = (0.0f64, 0.0f64, 0usize);
+    let (mut ex_ok, mut ex_dec) = (0usize, 0usize);
+    for &(me, opp, sc, _) in &recs {
+        student.refresh_ply(&mut stack, 0, me, opp);
+        let raw = f64::from(student.eval_ply(&stack, 0));
+        let pred = raw.tanh();
+        let target =
+            if sc.abs() >= WIN { f64::from(sc.signum()) } else { (f64::from(sc) / 1000.0).tanh() };
+        let err = pred - target;
+        mse_all += err * err;
+        mae_all += err.abs();
+        n_all += 1;
+        if sc.abs() >= WIN {
+            ex_dec += 1;
+            if (raw > 0.0 && sc > 0) || (raw < 0.0 && sc < 0) {
+                ex_ok += 1;
+            }
+        }
+        let emp = (!(me | opp)).count_ones();
+        if emp > 18 && sc.abs() < WIN {
+            mse_mid += err * err;
+            mae_mid += err.abs();
+            n_mid += 1;
+        }
+    }
+    mse_all /= n_all.max(1) as f64;
+    mae_all /= n_all.max(1) as f64;
+    mse_mid /= n_mid.max(1) as f64;
+    mae_mid /= n_mid.max(1) as f64;
+    let wld_ex = 100.0 * ex_ok as f64 / ex_dec.max(1) as f64;
+
+    // 2. Select deterministic non-exact subset with >= 2 legal moves for 2000ms move test.
+    let mut cand: Vec<(u64, u64, i32, u8)> = recs
+        .into_iter()
+        .filter(|&(me, opp, sc, mv)| {
+            let emp = (!(me | opp)).count_ones();
+            emp > 18 && sc.abs() < WIN && mv < 64 && moves(me, opp).count_ones() >= 2
+        })
+        .collect();
+    // Deterministic Fisher-Yates partial shuffle for `move_count`.
+    let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
+    let m_take = move_count.min(cand.len());
+    for i in 0..m_take {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        let j = i + (rng as usize) % (cand.len() - i);
+        cand.swap(i, j);
+    }
+    cand.truncate(m_take);
+
+    let next = AtomicUsize::new(0);
+    let stats: Mutex<Vec<(bool, f64, f64, i32)>> = Mutex::new(Vec::with_capacity(m_take));
+    let t0 = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..parallel.max(1) {
+            let (student, teacher, cand, next, stats) = (&student, &teacher, &cand, &next, &stats);
+            scope.spawn(move || {
+                let tt_s = Tt::new(tt_mb);
+                let tt_t = Tt::new(tt_mb);
+                let mut local = Vec::new();
+                loop {
+                    let i = next.fetch_add(1, Relaxed);
+                    if i >= cand.len() {
+                        break;
+                    }
+                    let (me, opp, t_sc, t_mv) = cand[i];
+                    tt_s.clear();
+                    let r = search_position(student, &tt_s, me, opp, ms, 1, clock);
+                    let chosen = r.best.expect("legal move") as u8;
+                    if chosen == t_mv {
+                        local.push((true, 0.0, 0.0, r.depth));
+                    } else {
+                        let f = flips(me, opp, u32::from(chosen));
+                        let (nme, nopp) = play(me, opp, u32::from(chosen), f);
+                        let chosen_t_sc = if moves(nme, nopp) != 0 {
+                            tt_t.clear();
+                            -search_nodes(teacher, &tt_t, nme, nopp, teacher_nodes).score
+                        } else if moves(nopp, nme) != 0 {
+                            tt_t.clear();
+                            search_nodes(teacher, &tt_t, nopp, nme, teacher_nodes).score
+                        } else {
+                            let diff = nopp.count_ones() as i32 - nme.count_ones() as i32;
+                            reversi_nnue::search::final_score(diff)
+                        };
+                        let t_val = score_to_est_discs(t_sc);
+                        let c_val = score_to_est_discs(chosen_t_sc);
+                        let loss_clamped = (t_val - c_val).max(0.0);
+                        let loss_signed = t_val - c_val;
+                        local.push((false, loss_clamped, loss_signed, r.depth));
+                    }
+                }
+                stats.lock().unwrap().extend(local);
+            });
+        }
+    });
+    let rows = stats.into_inner().unwrap();
+    let n = rows.len().max(1) as f64;
+    let agree_pct = 100.0 * rows.iter().filter(|x| x.0).count() as f64 / n;
+    let mean_loss = rows.iter().map(|x| x.1).sum::<f64>() / n;
+    let mean_signed = rows.iter().map(|x| x.2).sum::<f64>() / n;
+    let var = rows.iter().map(|x| (x.1 - mean_loss).powi(2)).sum::<f64>() / (n - 1.0).max(1.0);
+    let se_loss = (var / n).sqrt();
+    let avg_depth = rows.iter().map(|x| f64::from(x.3)).sum::<f64>() / n;
+    let wall_s = t0.elapsed().as_secs_f64();
+    println!(
+        "{{\"student\":\"{student_path}\",\"ms\":{ms},\"tt_mb\":{tt_mb},\"n_ho\":{n_all},\"static_mse_all\":{mse_all:.6},\"static_mae_all\":{mae_all:.5},\"wld_exact_pct\":{wld_ex:.2},\"n_ho_mid\":{n_mid},\"static_mse_mid\":{mse_mid:.6},\"static_mae_mid\":{mae_mid:.5},\"move_n\":{},\"move_agree_pct\":{agree_pct:.2},\"mean_loss_est_discs\":{mean_loss:.4},\"se_loss\":{se_loss:.4},\"signed_loss_est_discs\":{mean_signed:.4},\"avg_depth\":{avg_depth:.2},\"wall_s\":{wall_s:.1}}}",
+        rows.len()
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((cmd, rest)) = args.split_first() else {
-        eprintln!("usage: move_loss <gen-exact|gen-deep|eval|relabel> ...");
+        eprintln!(
+            "usage: move_loss <gen-exact|gen-deep|eval|relabel|relabel-triple|eval-distill> ..."
+        );
         std::process::exit(2);
     };
     match cmd.as_str() {
@@ -700,8 +1130,12 @@ fn main() {
         "gen-deep" => cmd_gen_deep(rest),
         "eval" => cmd_eval(rest),
         "relabel" => cmd_relabel(rest),
+        "relabel-triple" => cmd_relabel_triple(rest),
+        "eval-distill" => cmd_eval_distill(rest),
         _ => {
-            eprintln!("unknown subcommand {cmd}: expected gen-exact, gen-deep, eval, or relabel");
+            eprintln!(
+                "unknown subcommand {cmd}: expected gen-exact, gen-deep, eval, relabel, relabel-triple, or eval-distill"
+            );
             std::process::exit(2);
         }
     }

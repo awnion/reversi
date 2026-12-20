@@ -363,3 +363,19 @@ fn search_nodes_returns_legal_move_within_budget() {
         assert!(r.depth >= 3, "depth {}", r.depth);
     }
 }
+
+#[test]
+fn search_nodes_with_checkpoint_captures_mid_search_snapshot() {
+    let net = Nnue::load(WEIGHTS).unwrap();
+    let tt = Tt::new(16);
+    let (me, opp) = position(16, 123);
+    let (ckpt, fin) =
+        reversi_nnue::search::search_nodes_with_checkpoint(&net, &tt, me, opp, 4_000, 40_000);
+    let sq_c = ckpt.best.expect("checkpoint move");
+    let sq_f = fin.best.expect("final move");
+    assert_ne!(moves(me, opp) & (1u64 << sq_c), 0);
+    assert_ne!(moves(me, opp) & (1u64 << sq_f), 0);
+    assert!(ckpt.nodes >= 4_000, "ckpt nodes {}", ckpt.nodes);
+    assert!(ckpt.depth <= fin.depth, "ckpt depth {} > final depth {}", ckpt.depth, fin.depth);
+    assert!(fin.nodes >= ckpt.nodes, "final nodes {} < ckpt nodes {}", fin.nodes, ckpt.nodes);
+}

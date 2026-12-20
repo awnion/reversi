@@ -279,17 +279,32 @@ pub fn solve_exact_diff(net: &Nnue, tt: &Tt, me: u64, opp: u64) -> (i32, u64) {
 /// Search `(me, opp)` up to a deterministic node budget (load-independent
 /// fixed-compute search for distillation labelling and deep references).
 pub fn search_nodes(net: &Nnue, tt: &Tt, me: u64, opp: u64, max_nodes: u64) -> SearchResult {
+    search_nodes_with_checkpoint(net, tt, me, opp, u64::MAX, max_nodes).1
+}
+
+/// Like [`search_nodes`], and also captures a snapshot at the first completed
+/// iteration where `nodes >= ckpt_nodes` (returns `(checkpoint, final)`).
+pub fn search_nodes_with_checkpoint(
+    net: &Nnue,
+    tt: &Tt,
+    me: u64,
+    opp: u64,
+    ckpt_nodes: u64,
+    max_nodes: u64,
+) -> (SearchResult, SearchResult) {
     tt.new_search();
     let stop = AtomicBool::new(false);
     let sh = Shared { net, tt, stop: &stop, clock: || 0., deadline: f64::INFINITY };
     let mut s = Searcher::new(sh);
+    s.ckpt_nodes = ckpt_nodes;
     s.max_nodes = max_nodes.max(1);
-    s.think(
+    let final_res = s.think(
         me,
         opp,
         Limits { max_depth: 64, soft_deadline: f64::INFINITY, unstable_deadline: f64::INFINITY },
         0,
-    )
+    );
+    (s.ckpt_res.unwrap_or(final_res), final_res)
 }
 
 fn search_depth_cfg(
@@ -364,6 +379,8 @@ pub struct Searcher<'a> {
     use_mpc: bool,
     pub nodes: u64,
     max_nodes: u64,
+    ckpt_nodes: u64,
+    ckpt_res: Option<SearchResult>,
     next_check: u64,
     aborted: bool,
 }
@@ -381,6 +398,8 @@ impl<'a> Searcher<'a> {
             use_mpc: true,
             nodes: 0,
             max_nodes: u64::MAX,
+            ckpt_nodes: u64::MAX,
+            ckpt_res: None,
             next_check: CHECK_EVERY,
             aborted: false,
         }
@@ -1344,6 +1363,9 @@ impl<'a> Searcher<'a> {
             }
             result.depth = depth;
             result.exact = depth >= empties;
+            if self.ckpt_res.is_none() && self.nodes >= self.ckpt_nodes {
+                self.ckpt_res = Some(SearchResult { nodes: self.nodes, ..result });
+            }
             if result.exact {
                 // Once any thread solves the position exactly, stop all helpers.
                 self.sh.stop.store(true, Relaxed);
