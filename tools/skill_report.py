@@ -133,6 +133,8 @@ def report_file(path: Path, json_out: bool) -> int:
             },
         }
         print(json.dumps(out))
+        if exact_errors:
+            return 2
     else:
         print(f"\nReport for {path} (total={len(rows)})")
         print_table("All positions", [(ph, by_phase_all[ph]) for ph in ordered_phases])

@@ -18,6 +18,14 @@
   {"name": "Larger part of the time for each move", "opponent": "v4 engine, same network", "ms": 2000, "games": 100, "score": 0.52, "elo": 13.9, "elo_lo": -18.1, "elo_hi": 46.2, "depth": 17.16, "ref_depth": 16.97, "date": "2026-12-20T01:32:07Z"},
   {"name": "Generation loop, generation 3", "opponent": "candidate network, same search", "ms": 2000, "games": 100, "score": 0.47, "elo": -20.9, "elo_lo": -46.2, "elo_hi": 4.2, "depth": 17.1, "ref_depth": 16.98, "date": "2026-12-20T01:32:07Z"}
  ],
+ "mpc": [
+  {"name": "New Multi-ProbCut parameters, 1.4 σ", "opponent": "v4 engine, same network", "ms": 500, "games": 200, "score": 0.4975, "elo": -1.7, "elo_lo": -20.8, "elo_hi": 17.3, "depth": 15.93, "ref_depth": 15.17},
+  {"name": "New Multi-ProbCut parameters, 1.5 σ", "opponent": "v4 engine, same network", "ms": 500, "games": 200, "score": 0.4925, "elo": -5.2, "elo_lo": -24.3, "elo_hi": 13.8, "depth": 15.87, "ref_depth": 15.15},
+  {"name": "New Multi-ProbCut parameters, 1.6 σ", "opponent": "v4 engine, same network", "ms": 500, "games": 200, "score": 0.525, "elo": 17.4, "elo_lo": -6.6, "elo_hi": 41.5, "depth": 15.52, "ref_depth": 15.18},
+  {"name": "New Multi-ProbCut parameters, 1.8 σ", "opponent": "v4 engine, same network", "ms": 500, "games": 200, "score": 0.4925, "elo": -5.2, "elo_lo": -22.3, "elo_hi": 11.9, "depth": 15.11, "ref_depth": 15.22},
+  {"name": "New Multi-ProbCut parameters, 2.0 σ", "opponent": "v4 engine, same network", "ms": 500, "games": 200, "score": 0.475, "elo": -17.4, "elo_lo": -33.9, "elo_hi": -1.0, "depth": 14.76, "ref_depth": 15.13},
+  {"name": "New Multi-ProbCut parameters, margin that changes with the depth", "opponent": "v4 engine, same network", "ms": 500, "games": 200, "score": 0.5, "elo": 0.0, "elo_lo": -18.1, "elo_hi": 18.1, "depth": 15.23, "ref_depth": 15.13}
+ ],
  "exact_loss": [
   {"ms": 500, "empties": 20, "positions": 100, "solved": 90, "loss": 0.3, "loss_se": 0.151, "best": 94, "result_changed": 0},
   {"ms": 500, "empties": 22, "positions": 100, "solved": 18, "loss": 0.58, "loss_se": 0.191, "best": 85, "result_changed": 0},

@@ -495,7 +495,7 @@ fn cmd_eval(args: &[String]) {
     let net = Nnue::load(&std::fs::read(weights).expect("read weights")).unwrap();
     let refs: Vec<RefPos> = BufReader::new(File::open(ref_path).expect("open ref"))
         .lines()
-        .map_while(Result::ok)
+        .map(|l| l.expect("read ref"))
         .filter(|l| !l.trim().is_empty())
         .map(|l| parse_ref_line(&l))
         .collect();

@@ -11,6 +11,8 @@ Inputs:
   or the network before it (the tests for v4);
 - docs/nnue/extra.json: numbers measured by hand (browser games,
   micro-benchmarks, evaluation error and cost, positions with exact results);
+- docs/nnue/skill.json: the quality of play tests (matches with more time or
+  a larger table, tests at 2 000 ms, discs lost against exact values);
 - rust/nnue/src/pattern.rs: the pattern squares of the v3 network.
 
 Outputs: the SVG files in docs/nnue/charts/ and the blocks between
@@ -1105,7 +1107,7 @@ def chart_skill_time(skill: dict) -> None:
     forest(
         "skill_time.svg",
         "More time, and the tests at 2 000 ms",
-        "1 thread, 100 games each. Point: Elo difference. Line: 95 % interval.",
+        "100 games each on 1 thread, one table test on 8 threads. Point: Elo difference. Line: 95 % interval.",
         [
             (
                 "Time for each move",
@@ -1287,7 +1289,7 @@ def table_skill(skill: dict) -> str:
                 f"| {r['games']:g} | {100 * r['score']:.1f} % | {interval(r)} "
                 f"| {r['depth']:.1f} | {r['ref_depth']:.1f} |"
             )
-    for r in skill["tables"] + skill["tests"]:
+    for r in skill["tables"] + skill["tests"] + skill["mpc"]:
         out.append(
             f"| {r['name']} | {r['opponent']} | {r['ms']:g} | {r['games']:g} "
             f"| {100 * r['score']:.1f} % | {interval(r)} | {r['depth']:.1f} | {r['ref_depth']:.1f} |"

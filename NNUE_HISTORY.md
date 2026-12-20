@@ -163,9 +163,10 @@ Data: [Quality of play tests](#quality-of-play-tests).
   stronger than 2 000 ms. Thus the table size was the limit, and more time
   gives more strength.
 - All matches on 1 thread before this test had a table of 16 MB. At
-  2 000 ms the two table sizes are equal, thus these matches stay valid.
-- On 8 threads at 1 000 ms, a table of 256 MB is equal to the table of
-  64 MB. The browser keeps 64 MB.
+  2 000 ms the test found no difference in strength between the two table
+  sizes, thus these matches stay valid.
+- On 8 threads at 1 000 ms, the test found no difference in strength
+  between a table of 256 MB and a table of 64 MB. The browser keeps 64 MB.
 - New tests have 100 games at 2 000 ms. Such a test shows only a gain of
   approximately 30 Elo or more. A smaller gain is not a reason for a change.
 - Three changes had no clear gain at 2 000 ms: a faster exact search with an
@@ -181,9 +182,9 @@ Data: [Quality of play tests](#quality-of-play-tests).
   fixed time.
 - When the engine completes its exact search in the time, its move loses no
   discs. This was true for all such positions.
-- With 24 empty squares the engine cannot complete the exact search in
-  2 000 ms. The mean loss is 0.7 to 0.8 discs for each move, and 81 % to
-  86 % of the moves are the best move.
+- With 24 empty squares the engine completes the exact search in 2 000 ms
+  for only 7 % of the positions. The mean loss is 0.6 to 0.8 discs for each
+  move, and 81 % to 86 % of the moves are the best move.
 - No move changed the result of the game in these 300 positions.
 - The solver is too slow to give exact values for positions with 26 empty
   squares or more. Thus this test does not show the quality of the moves in
@@ -418,8 +419,11 @@ Data: [Quality of play tests](#quality-of-play-tests).
 
 ### Quality of play tests
 
-The first table shows the matches at 2 000 ms on 1 thread. The second table
-shows the moves of the engine on positions with exact values.
+The first table shows the matches. They are on 1 thread, but one table test
+is on 8 threads. The time tests compare different times with 2 000 ms, the
+tests of changes are at 2 000 ms, and the Multi-ProbCut tests are at 500 ms.
+The second table shows the moves of the engine on positions with exact
+values.
 
 <!-- auto:skill -->
 | Test | Opponent | ms | Games | Points | Elo [95 %] | Depth | Opponent depth |
@@ -435,6 +439,12 @@ shows the moves of the engine on positions with exact values.
 | Faster exact search, earlier start of it | v4 engine, same network | 2000 | 100 | 51.5 % | +10 [−12, +33] | 16.6 | 17.0 |
 | Larger part of the time for each move | v4 engine, same network | 2000 | 100 | 52.0 % | +14 [−18, +46] | 17.2 | 17.0 |
 | Generation loop, generation 3 | candidate network, same search | 2000 | 100 | 47.0 % | −21 [−46, +4] | 17.1 | 17.0 |
+| New Multi-ProbCut parameters, 1.4 σ | v4 engine, same network | 500 | 200 | 49.8 % | −2 [−21, +17] | 15.9 | 15.2 |
+| New Multi-ProbCut parameters, 1.5 σ | v4 engine, same network | 500 | 200 | 49.2 % | −5 [−24, +14] | 15.9 | 15.2 |
+| New Multi-ProbCut parameters, 1.6 σ | v4 engine, same network | 500 | 200 | 52.5 % | +17 [−7, +42] | 15.5 | 15.2 |
+| New Multi-ProbCut parameters, 1.8 σ | v4 engine, same network | 500 | 200 | 49.2 % | −5 [−22, +12] | 15.1 | 15.2 |
+| New Multi-ProbCut parameters, 2.0 σ | v4 engine, same network | 500 | 200 | 47.5 % | −17 [−34, −1] | 14.8 | 15.1 |
+| New Multi-ProbCut parameters, margin that changes with the depth | v4 engine, same network | 500 | 200 | 50.0 % | 0 [−18, +18] | 15.2 | 15.1 |
 
 | Empty squares | ms | Positions | Exact search in time | Mean loss, discs | Best move | Result changed |
 |---:|---:|---:|---:|---:|---:|---:|

@@ -260,6 +260,10 @@ fn main() {
     let plies = opt("--plies", 8.) as u32;
     let seed = opt("--seed", 0.) as u64;
     assert!(
+        ms_a.is_finite() && ms_a > 0. && ms_b.is_finite() && ms_b > 0.,
+        "--ms, --ms-a, --ms-b: more than 0"
+    );
+    assert!(
         threads > 0 && pairs > 0 && parallel > 0 && tt_mb_a > 0 && tt_mb_b > 0,
         "--threads, --pairs, --parallel, --tt-mb[-a|-b]: at least 1"
     );
