@@ -326,3 +326,40 @@ fn pnn2_incremental_parity_and_d4_invariance() {
         }
     }
 }
+
+#[test]
+fn solve_exact_diff_matches_full_exact_search() {
+    let net = Nnue::load(WEIGHTS).unwrap();
+    let tt_ref = Tt::new(16);
+    let tt_bi = Tt::new(16);
+    for seed in 0..20u64 {
+        let plies = 46 + (seed % 7) as u32;
+        let (me, opp) = position(plies, seed + 100);
+        if moves(me, opp) == 0 && moves(opp, me) == 0 {
+            continue;
+        }
+        tt_ref.clear();
+        tt_bi.clear();
+        let ref_res = reversi_nnue::search::search_depth(&net, &tt_ref, me, opp, 64);
+        let (bi_diff, _) = reversi_nnue::search::solve_exact_diff(&net, &tt_bi, me, opp);
+        assert_eq!(
+            reversi_nnue::search::final_score(bi_diff),
+            ref_res.score,
+            "seed {seed} plies {plies}: bi_diff={bi_diff} vs ref_score={}",
+            ref_res.score
+        );
+    }
+}
+
+#[test]
+fn search_nodes_returns_legal_move_within_budget() {
+    let net = Nnue::load(WEIGHTS).unwrap();
+    let tt = Tt::new(16);
+    for seed in 0..5u64 {
+        let (me, opp) = position(12, seed + 42);
+        let r = reversi_nnue::search::search_nodes(&net, &tt, me, opp, 20_000);
+        let sq = r.best.expect("legal move");
+        assert_ne!(moves(me, opp) & (1u64 << sq), 0);
+        assert!(r.depth >= 3, "depth {}", r.depth);
+    }
+}

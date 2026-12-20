@@ -209,6 +209,89 @@ pub fn search_depth_raw(net: &Nnue, tt: &Tt, me: u64, opp: u64, depth: i32) -> S
     search_depth_cfg(net, tt, me, opp, depth, false)
 }
 
+/// Solve `(me, opp)` for its exact final disc difference (`me - opp`, in
+/// `[-64, 64]`) using WLD followed by zero-window binary search (MTD-bi).
+/// Preserves existing `SEL_EXACT` entries in `tt` so sibling moves of one root
+/// position share transpositions. Returns `(exact_diff, nodes)`.
+pub fn solve_exact_diff(net: &Nnue, tt: &Tt, me: u64, opp: u64) -> (i32, u64) {
+    let empties = (!(me | opp)).count_ones() as i32;
+    if empties == 0 {
+        return (disc_diff(me, opp), 1);
+    }
+    if moves(me, opp) == 0 {
+        if moves(opp, me) == 0 {
+            return (disc_diff(me, opp), 1);
+        }
+        let (d, n) = solve_exact_diff(net, tt, opp, me);
+        return (-d, n);
+    }
+    if empties <= 10 {
+        let r = search_depth(net, tt, me, opp, 64);
+        let d = if r.score == 0 { 0 } else { disc_floor(r.score) };
+        return (d, r.nodes);
+    }
+    tt.new_search();
+    let stop = AtomicBool::new(false);
+    let sh = Shared { net, tt, stop: &stop, clock: || 0., deadline: f64::INFINITY };
+    let mut s = Searcher::new(sh);
+    // Warm TT move ordering with a fast midgame pass and get a disc estimate.
+    let seed_d = (empties - 8).clamp(4, 10);
+    let seed = s.think(
+        me,
+        opp,
+        Limits {
+            max_depth: seed_d,
+            soft_deadline: f64::INFINITY,
+            unstable_deadline: f64::INFINITY,
+        },
+        0,
+    );
+    let est_d = ((f64::from(seed.score) / 1000.).tanh() * 24.).round() as i32;
+
+    s.sh.net.refresh_ply(&mut s.acc, 0, me, opp);
+    s.valid_ply = 0;
+    let wld = s.search(me, opp, 0, empties, -1, 1);
+    if wld == 0 {
+        return (0, s.nodes);
+    }
+    let (mut lo, mut hi) =
+        if wld > 0 { (disc_ceil(wld).max(1), 64) } else { (-64, disc_floor(wld).min(-1)) };
+    let mut first = true;
+    while lo < hi {
+        let mid = if first && est_d > lo && est_d <= hi {
+            first = false;
+            est_d
+        } else {
+            first = false;
+            lo + (hi - lo + 1) / 2
+        };
+        let beta = final_score(mid);
+        let sc = s.search(me, opp, 0, empties, beta - 1, beta);
+        if sc >= beta {
+            lo = disc_ceil(sc).max(mid);
+        } else {
+            hi = disc_floor(sc).min(mid - 1);
+        }
+    }
+    (lo, s.nodes)
+}
+
+/// Search `(me, opp)` up to a deterministic node budget (load-independent
+/// fixed-compute search for distillation labelling and deep references).
+pub fn search_nodes(net: &Nnue, tt: &Tt, me: u64, opp: u64, max_nodes: u64) -> SearchResult {
+    tt.new_search();
+    let stop = AtomicBool::new(false);
+    let sh = Shared { net, tt, stop: &stop, clock: || 0., deadline: f64::INFINITY };
+    let mut s = Searcher::new(sh);
+    s.max_nodes = max_nodes.max(1);
+    s.think(
+        me,
+        opp,
+        Limits { max_depth: 64, soft_deadline: f64::INFINITY, unstable_deadline: f64::INFINITY },
+        0,
+    )
+}
+
 fn search_depth_cfg(
     net: &Nnue,
     tt: &Tt,
@@ -280,6 +363,7 @@ pub struct Searcher<'a> {
     helper: usize,
     use_mpc: bool,
     pub nodes: u64,
+    max_nodes: u64,
     next_check: u64,
     aborted: bool,
 }
@@ -296,6 +380,7 @@ impl<'a> Searcher<'a> {
             helper: 0,
             use_mpc: true,
             nodes: 0,
+            max_nodes: u64::MAX,
             next_check: CHECK_EVERY,
             aborted: false,
         }
@@ -306,7 +391,10 @@ impl<'a> Searcher<'a> {
         self.nodes += 1;
         if self.nodes >= self.next_check {
             self.next_check = self.nodes + CHECK_EVERY;
-            if self.sh.stop.load(Relaxed) || (self.sh.clock)() >= self.sh.deadline {
+            if self.nodes >= self.max_nodes
+                || self.sh.stop.load(Relaxed)
+                || (self.sh.clock)() >= self.sh.deadline
+            {
                 self.sh.stop.store(true, Relaxed);
                 self.aborted = true;
             }
@@ -1273,6 +1361,13 @@ impl<'a> Searcher<'a> {
             };
             if helper == 0 && (self.sh.clock)() >= stop_at {
                 break;
+            }
+            if helper == 0 && self.max_nodes < u64::MAX {
+                let share =
+                    if changed || next_depth >= empties { UNSTABLE_SHARE } else { SOFT_SHARE };
+                if self.nodes as f64 >= self.max_nodes as f64 * share {
+                    break;
+                }
             }
             depth = next_depth;
         }

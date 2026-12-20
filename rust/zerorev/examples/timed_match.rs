@@ -217,7 +217,7 @@ fn game(
     tts: [&Tt; 2],
     procs: [&mut Option<ProcHandle>; 2],
     (mut board, mut black): (Board, bool),
-    ms: f64,
+    ms: [f64; 2],
     threads: usize,
     stats: &mut [Stats; 2],
 ) -> i32 {
@@ -230,7 +230,7 @@ fn game(
         }
         passes = 0;
         let i = usize::from(!black);
-        let (m, s) = players[i].choose(tts[i], procs[i], board, black, ms, threads);
+        let (m, s) = players[i].choose(tts[i], procs[i], board, black, ms[i], threads);
         stats[i].add(s);
         board = board.apply_move(black, m);
         black = !black;
@@ -248,6 +248,8 @@ fn main() {
             .unwrap_or(default)
     };
     let ms = opt("--ms", 100.);
+    let ms_a = opt("--ms-a", ms);
+    let ms_b = opt("--ms-b", ms);
     let threads = opt("--threads", 1.) as usize;
     let pairs = opt("--pairs", 50.) as usize;
     let parallel = opt("--parallel", 8.) as usize;
@@ -257,10 +259,13 @@ fn main() {
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let names: Vec<&String> = names.into_iter().filter(|a| a.parse::<f64>().is_err()).collect();
     let [a, b] = names[..] else {
-        eprintln!("usage: timed_match <a> <b> [--ms 100] [--threads 1] [--pairs 50] ...");
+        eprintln!(
+            "usage: timed_match <a> <b> [--ms 100] [--ms-a MS] [--ms-b MS] [--threads 1] [--pairs 50] ..."
+        );
         std::process::exit(2);
     };
     let players = [Player::parse(a), Player::parse(b)];
+    let t_wall = Instant::now();
 
     let next = AtomicUsize::new(0);
     // Points of `a` per pair (0..=2), and both players' stats.
@@ -287,7 +292,7 @@ fn main() {
                             [&tts[0], &tts[1]],
                             [&mut p0, &mut p1],
                             opening,
-                            ms,
+                            [ms_a, ms_b],
                             threads,
                             &mut s,
                         );
@@ -297,7 +302,7 @@ fn main() {
                             [&tts[1], &tts[0]],
                             [&mut p1, &mut p0],
                             opening,
-                            ms,
+                            [ms_b, ms_a],
                             threads,
                             &mut t,
                         );
@@ -315,6 +320,7 @@ fn main() {
             .collect();
         workers.into_iter().map(|w| w.join().unwrap()).collect()
     });
+    let wall_s = t_wall.elapsed().as_secs_f64();
 
     let points: Vec<f64> = results.iter().flat_map(|r| r.0.iter().copied()).collect();
     let mut stats = [Stats::default(); 2];
@@ -339,7 +345,7 @@ fn main() {
         );
     }
     println!(
-        "{} vs {}: {:.1}/{} = {:.1} %  Elo {:+.0} [{:+.0}, {:+.0}]",
+        "{} vs {}: {:.1}/{} = {:.1} %  Elo {:+.0} [{:+.0}, {:+.0}]  (wall {wall_s:.1}s)",
         a,
         b,
         mean * 2. * n,
@@ -351,12 +357,23 @@ fn main() {
     );
     let (ta, da, na, npsa) = per(&stats[0]);
     let (tb, db, nb, npsb) = per(&stats[1]);
-    println!(
-        "{{\"a\":\"{a}\",\"b\":\"{b}\",\"ms\":{ms},\"threads\":{threads},\"games\":{},\"score\":{:.4},\"elo\":{:.1},\"elo_lo\":{:.1},\"elo_hi\":{:.1},\"a_ms\":{ta:.1},\"a_depth\":{da:.2},\"a_nodes\":{na:.0},\"a_nps\":{npsa:.0},\"b_ms\":{tb:.1},\"b_depth\":{db:.2},\"b_nodes\":{nb:.0},\"b_nps\":{npsb:.0}}}",
-        2. * n,
-        mean,
-        elo(mean),
-        elo(mean - 1.96 * se),
-        elo(mean + 1.96 * se)
-    );
+    if (ms_a - ms_b).abs() > 1e-6 {
+        println!(
+            "{{\"a\":\"{a}\",\"b\":\"{b}\",\"ms_a\":{ms_a},\"ms_b\":{ms_b},\"threads\":{threads},\"games\":{},\"score\":{:.4},\"elo\":{:.1},\"elo_lo\":{:.1},\"elo_hi\":{:.1},\"a_ms\":{ta:.1},\"a_depth\":{da:.2},\"a_nodes\":{na:.0},\"a_nps\":{npsa:.0},\"b_ms\":{tb:.1},\"b_depth\":{db:.2},\"b_nodes\":{nb:.0},\"b_nps\":{npsb:.0},\"wall_s\":{wall_s:.1}}}",
+            2. * n,
+            mean,
+            elo(mean),
+            elo(mean - 1.96 * se),
+            elo(mean + 1.96 * se)
+        );
+    } else {
+        println!(
+            "{{\"a\":\"{a}\",\"b\":\"{b}\",\"ms\":{ms_a},\"threads\":{threads},\"games\":{},\"score\":{:.4},\"elo\":{:.1},\"elo_lo\":{:.1},\"elo_hi\":{:.1},\"a_ms\":{ta:.1},\"a_depth\":{da:.2},\"a_nodes\":{na:.0},\"a_nps\":{npsa:.0},\"b_ms\":{tb:.1},\"b_depth\":{db:.2},\"b_nodes\":{nb:.0},\"b_nps\":{npsb:.0},\"wall_s\":{wall_s:.1}}}",
+            2. * n,
+            mean,
+            elo(mean),
+            elo(mean - 1.96 * se),
+            elo(mean + 1.96 * se)
+        );
+    }
 }
